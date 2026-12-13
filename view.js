@@ -167,7 +167,159 @@ function fire(x, y) {
     oval(x + sin(t * 12 + i) * 11 + t * 14, y - 17 - t * 58, 2 * (1 - t), 3 * (1 - t), gold)
   }
 }
-function drawPerson(p, mob = false) {
+// The ground cache already contains the trees. Cut just their opaque pixels
+// out of the actor layer so leaves and trunks occlude without repainting the forest.
+const actorLayer = surface(144, 144),
+  coverLayer = surface(144, 144)
+const actorCtx = actorLayer.getContext('2d'),
+  coverCtx = coverLayer.getContext('2d')
+const outlines = new Map()
+function outline(k) {
+  if (outlines.has(k)) return outlines.get(k)
+  const src = art['unit' + k],
+    g = surface(src.width),
+    ctx = g.getContext('2d')
+  // Generate the rim once per species from the silhouette, including ears and tail.
+  for (const [radius, color] of [
+    [10, '#144238'],
+    [6, '#ffffcb'],
+  ]) {
+    const stamp = surface(src.width),
+      brush = stamp.getContext('2d')
+    for (let i = 0; i < 16; i++) brush.drawImage(src, cos((i * PI) / 8) * radius, sin((i * PI) / 8) * radius)
+    brush.globalCompositeOperation = 'source-in'
+    brush.fillStyle = color
+    brush.fillRect(0, 0, g.width, g.height)
+    ctx.drawImage(stamp, 0, 0)
+  }
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.globalAlpha = 0.83
+  ctx.drawImage(src, 0, 0)
+  outlines.set(k, g)
+  return g
+}
+const wooded = (p) => p.type === 'tree' || p.type === 'palm'
+const propHeight = (p, w) => (wooded(p) ? w * 1.14 : w)
+function chopAngle(p, u) {
+  return sin(clock * 12) * 0.046 + (wooded(p) ? max(0, u.job.time / u.job.duration - 0.8) * 6 : 0)
+}
+// Test bounds against a coarse occupancy grid before touching any scratch canvases.
+// Transparent space between palm fronds and beside the trunk is common.
+const occupancy = new Map()
+function overlapsFoliage(key, dx, dy, w, h) {
+  const n = 32
+  if (!occupancy.has(key)) {
+    const ctx = surface(n).getContext('2d')
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(art[key], 0, 0, n, n)
+    const data = ctx.getImageData(0, 0, n, n).data
+    const rows = new Uint32Array(n)
+    for (let i = 0; i < n * n; i++) if (data[i * 4 + 3] > 5) rows[i >> 5] |= 1 << (i % 32)
+    occupancy.set(key, rows)
+  }
+  const rows = occupancy.get(key)
+  const left = max(0, floor(n * (0.5 + (-dx - 35) / w))),
+    right = min(n - 1, floor(n * (0.5 + (-dx + 35) / w)))
+  if (right < left) return false
+  const bits = (-1 << left) & (0xffffffff >>> (31 - right))
+  const end = min(n - 1, floor(n * (0.75 + (6 - dy) / h)))
+  for (let i = max(0, floor(n * (0.75 + (-dy - 74) / h))); i <= end; i++) if (rows[i] & bits) return true
+  return false
+}
+// Stagger barely visible idle breathing in large groups. Never reuse a moving,
+// fighting or harvesting pose, or a pose with a different covering canopy.
+const idlePoses = new WeakMap()
+function drawPerson(p, mob, trees, working) {
+  const idlePose =
+    !mob && !p.job && !p.strike && !flash && p !== selected && p !== hover && S.people.length > 12
+  const cached = idlePose && idlePoses.get(p)
+  let canopy = '',
+    falling = false
+  const covers = []
+  const main = c
+  let masked = false
+  for (const tree of trees) {
+    if (tree.y < p.y) continue
+    const w = sizes[tree.type] * tree.size,
+      h = propHeight(tree, w)
+    const worker = working.get(tree.id)
+    const dx = tree.x - p.x,
+      dy = tree.y - p.y
+    if (abs(dx) > (worker ? h : w * 0.46) + 52 || dy > h * 0.75 + 18) continue
+    if (!worker && !overlapsFoliage(tree.key, dx, dy, w, h)) continue
+    covers.push(tree)
+    if (worker) falling = true
+    canopy += tree.id + ','
+  }
+  if (
+    covers.length &&
+    idlePose &&
+    !falling &&
+    cached &&
+    cached.until > clock &&
+    cached.x === p.x &&
+    cached.y === p.y &&
+    cached.canopy === canopy
+  ) {
+    main.drawImage(cached.image, p.x - 72, p.y - 120)
+    return cached.sz
+  }
+  for (const tree of covers) {
+    const w = sizes[tree.type] * tree.size,
+      h = propHeight(tree, w),
+      worker = working.get(tree.id)
+    if (!masked) {
+      for (const ctx of [actorCtx, coverCtx]) {
+        ctx.resetTransform()
+        ctx.clearRect(0, 0, 144, 144)
+        ctx.setTransform(1, 0, 0, 1, 72 - p.x, 120 - p.y)
+      }
+      masked = true
+    }
+    coverCtx.save()
+    coverCtx.translate(tree.x, tree.y)
+    if (worker) coverCtx.rotate(chopAngle(tree, worker))
+    coverCtx.drawImage(art[tree.key], -w / 2, -h * 0.75, w, h)
+    coverCtx.restore()
+  }
+  if (!masked) return paintActor(p, mob).sz
+  let pose
+  try {
+    c = actorCtx
+    pose = paintActor(p, mob)
+  } finally {
+    c = main
+  }
+
+  actorCtx.save()
+  actorCtx.resetTransform()
+  actorCtx.globalCompositeOperation = 'destination-out'
+  actorCtx.drawImage(coverLayer, 0, 0)
+  actorCtx.restore()
+  coverCtx.save()
+  coverCtx.setTransform(pose.transform)
+  coverCtx.globalCompositeOperation = 'source-in'
+  coverCtx.drawImage(outline(pose.k), -pose.sz / 2, -pose.height * 0.75, pose.sz, pose.height)
+  coverCtx.restore()
+  if (idlePose && !falling) {
+    const image = cached?.image || surface(144)
+    const ctx = image.getContext('2d')
+    ctx.clearRect(0, 0, 144, 144)
+    ctx.drawImage(coverLayer, 0, 0)
+    ctx.drawImage(actorLayer, 0, 0)
+    idlePoses.set(p, {
+      x: p.x,
+      y: p.y,
+      image,
+      canopy,
+      sz: pose.sz,
+      until: clock + 0.085 + (p.id % 5) * 0.009,
+    })
+    main.drawImage(image, p.x - 72, p.y - 120)
+  } else for (const layer of [coverLayer, actorLayer]) main.drawImage(layer, p.x - 72, p.y - 120)
+  return pose.sz
+}
+function paintActor(p, mob) {
   let { x, y, job: j } = p,
     water = land(x, y) < 0
   let k = mob ? 10 + (p.level % 2) : p.age,
@@ -212,6 +364,8 @@ function drawPerson(p, mob = false) {
       )
     }
   }
+  const transform = c === actorCtx ? c.getTransform() : null
+  const height = sz * (1 + sin(t) * 0.034)
   sprite(
     mob
       ? variant('unit' + k, [0, 18, -14, 6, 30, 155, 175, 202, 240, 275, 304][min(10, p.level)])
@@ -219,7 +373,7 @@ function drawPerson(p, mob = false) {
     0,
     0,
     sz,
-    sz * (1 + sin(t) * 0.034),
+    height,
   )
   if (mob && p.level >= 5) {
     rect(-27, -sz * 0.52, 54, 11, 5, ink, '#5181a4', 2)
@@ -273,6 +427,11 @@ function drawPerson(p, mob = false) {
     else glow(dx, dy, 19, '#fffec9')
   }
   c.restore()
+  return { sz, transform, height, k }
+}
+function actorStatus(p, sz) {
+  const { x, y, job: j } = p,
+    mob = p.level != null
   mark(p, sz * 0.68, sz * 0.69)
   let top = y - sz * 0.74
   if (j?.duration) bar(x, top, 50, j.time / j.duration, gold)
@@ -321,7 +480,11 @@ const bins = new Map(),
 const ordered = [...decor.filter((p) => !atDen(p)), ...resources].sort((a, b) => a.y - b.y)
 for (const p of ordered) {
   const w = p.type ? sizes[p.type] * p.size : p.size
-  for (let j = floor((p.y - w * 0.75) / 512); j <= floor((p.y + w * 0.25) / 512); j++)
+  for (
+    let j = floor((p.y - propHeight(p, w) * 0.75) / 512);
+    j <= floor((p.y + propHeight(p, w) * 0.25) / 512);
+    j++
+  )
     for (let i = floor((p.x - w * 0.5) / 512); i <= floor((p.x + w * 0.5) / 512); i++) {
       const key = i * 100 + j
       if (!bins.has(key)) bins.set(key, [])
@@ -376,7 +539,8 @@ function sceneryTile(i, j, working, revision) {
   for (const p of props) {
     const w = p.type ? sizes[p.type] * p.size : p.size
     let key = p.type && stellar(p.x, p.y) ? variant(p.key, p.x > 0 ? 127 : 205) : p.key
-    ctx.drawImage(art[key], p.x - w * 0.5, p.y - w * 0.75, w, w)
+    const h = propHeight(p, w)
+    ctx.drawImage(art[key], p.x - w * 0.5, p.y - h * 0.75, w, h)
   }
 
   ctx.drawImage(fogCanvas, -5450, -4550, 10800, 9000)
@@ -427,13 +591,16 @@ function drawGround(x0, y0, x1, y1, working) {
     c.drawImage(still, 0, 0)
     c.restore()
   }
+  const trees = []
   for (const p of orderedNodes) {
     if (!visible(p) || S.taken[p.id] || working.has(p.id)) continue
     const w = sizes[p.type] * p.size
     if (p.x < x0 - w || p.x > x1 + w || p.y < y0 - w || p.y > y1 + w) continue
     if (hover === p) oval(p.x, p.y, w * 0.38, w * 0.14, null, '#ffffc1', 3)
-    mark(p, w * 0.63, w * 0.6)
+    if (wooded(p)) trees.push(p)
+    mark(p, w * 0.63, propHeight(p, w) * 0.6)
   }
+  return trees
 }
 function scene() {
   targets = []
@@ -448,7 +615,7 @@ function scene() {
   refreshFog()
   const working = new Map()
   for (const u of S.people) if (u.job?.node != null && !u.walk) working.set(u.job.node, u)
-  drawGround(x0, y0, x1, y1, working)
+  const trees = drawGround(x0, y0, x1, y1, working)
   let inView = (p) => p.x > x0 - 190 && p.x < x1 + 190 && p.y > y0 - 90 && p.y < y1 + 290
   const shown = (p) => inView(p) && visible(p)
   for (let i = 0; i < 500; i++) {
@@ -475,6 +642,7 @@ function scene() {
       shadow(p.x + 23, p.y, w * 0.41, w * 0.18)
     }
     shadow(p.x, p.y, w * 0.39, w * 0.135)
+    if (wooded(p)) trees.push(p)
     list.push({ ...p, w, source: p })
   }
   for (const [i, d] of dens.entries()) {
@@ -516,7 +684,9 @@ function scene() {
       shadow(p.x, p.y, 34, 13)
       list.push(p)
     }
-  list.sort((a, b) => a.y + (a.hp ? 128 : 0) - (b.y + (b.hp ? 128 : 0)))
+  const statuses = []
+  const depth = (p) => (wooded(p) ? p.y - 360 : p.y + (p.hp ? 128 : 0))
+  list.sort((a, b) => depth(a) - depth(b))
   for (let p of list) {
     let { x, y, w } = p
     if (p.flame) fire(x, y)
@@ -534,23 +704,19 @@ function scene() {
       if (!p.done) bar(x, y - 25, 74, p.progress, gold)
       if (p.target && p.cd > 1.4) poly([x, y - 90, p.target.x, p.target.y - 22], null, gold, 3)
       mark(p, d * 0.59, d * 0.61)
-    } else if (p.hp != null) drawPerson(p, p.level != null)
+    } else if (p.hp != null) statuses.push([p, drawPerson(p, p.level != null, trees, working)])
     else if (w) {
       let u = working.get(p.id)
       c.save()
       c.translate(x, y)
-      if (u)
-        c.rotate(
-          sin(clock * 12) * 0.046 +
-            (p.type === 'tree' || p.type === 'palm' ? max(0, u.job.time / u.job.duration - 0.8) * 6 : 0),
-        )
-      else c.rotate(sin(clock * 1.6 + x) * 0.019)
+      c.rotate(chopAngle(p, u))
       if (hover === p.source) oval(0, 0, w * 0.38, w * 0.14, null, '#ffffc1', 3)
-      sprite(stellar(x, y) ? variant(p.key, x > 0 ? 127 : 205) : p.key, 0, 0, w)
+      sprite(stellar(x, y) ? variant(p.key, x > 0 ? 127 : 205) : p.key, 0, 0, w, propHeight(p, w))
       c.restore()
-      mark(p.source, w * 0.63, w * 0.6)
+      mark(p.source, w * 0.63, propHeight(p, w) * 0.6)
     } else sprite(p.key, x, y, p.size)
   }
+  for (const [p, sz] of statuses) actorStatus(p, sz)
   if (camps().length > 1 && (S.skills[5][10] || S.skills[6][10])) {
     c.save()
     c.clip(exploredPath)

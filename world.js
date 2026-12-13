@@ -1,6 +1,6 @@
 'use strict'
-const canvas = document.querySelector('canvas'),
-  c = canvas.getContext('2d', { alpha: false })
+const canvas = document.querySelector('canvas')
+let c = canvas.getContext('2d', { alpha: false })
 const art = {},
   loading = []
 for (const [name, count] of Object.entries({

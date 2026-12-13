@@ -188,7 +188,15 @@ function minimap() {
     d = wideMap ? 5400 : 1800
   let cx = d > 2000 ? 0 : camera.x,
     cy = d > 2000 ? 0 : camera.y
-  if (clock - lastMini > 0.5 || mini.d !== d || abs(cx - mini.cx) + abs(cy - mini.cy) > 80) {
+  if (
+    mini.d !== d ||
+    mini.source !== S.fog ||
+    mini.space !== S.age >= 7 ||
+    (clock - lastMini > 0.25 && (mini.version !== fogVersion || abs(cx - mini.cx) + abs(cy - mini.cy) > 80))
+  ) {
+    mini.version = fogVersion
+    mini.source = S.fog
+    mini.space = S.age >= 7
     lastMini = clock
     mini.d = d
     mini.cx = cx
@@ -962,6 +970,7 @@ let last = performance.now(),
   saved = 0
 function loop(t) {
   let dt = clamp((t - last) / 1000, 0, 0.09)
+  adaptFrameBudget(t - last)
   last = t
   clock += dt
   toastTime -= dt

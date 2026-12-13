@@ -109,6 +109,7 @@ const stellar = (x, y) => S.age >= 7 && hypot(x, y * 1.19) > 2900
 // Keep only one tile in flight. Rebuild the request list from the current
 // viewport each frame so long jumps never queue obsolete work.
 const tiles = new Map()
+let terrainVersion = 0
 let painter,
   painting = null,
   requested = []
@@ -116,6 +117,7 @@ if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
   try {
     painter = new Worker('terrain-worker.js')
     painter.onmessage = ({ data: { key, tile } }) => {
+      terrainVersion++
       painting = null
       if (tiles.has(key)) tiles.set(key, tile)
       else tile.close()
@@ -123,6 +125,7 @@ if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
     painter.onerror = () => {
       painter.terminate()
       painter = null
+      terrainVersion++
       painting = null
       tiles.clear()
     }

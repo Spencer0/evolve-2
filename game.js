@@ -197,8 +197,21 @@ const mastered = (age = S.age) => paths.filter((_, i) => S.skills[age][3 * i + 2
 const secured = () => S.ports.slice(S.age * 5, S.age * 5 + 5).filter(Boolean).length
 const eligible = () => mastered() >= 2 && secured() === 5
 const idle = () => S.people.filter((u) => !u.job)
-const nearest = (list, p) => list.reduce((a, b) => (!a || dist(b, p) < dist(a, p) ? b : a), null)
+const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+function nearest(list, p, limit = Infinity) {
+  let best = null,
+    bound = limit * limit
+  for (const item of list) {
+    const d = distance2(item, p)
+    if (d < bound) {
+      best = item
+      bound = d
+    }
+  }
+  return best
+}
 let fogVersion = 0
+const newlyVisible = []
 const lastReveal = new WeakMap()
 function reveal(p, r = 390) {
   let x = round(p.x / 100),
@@ -215,6 +228,7 @@ function reveal(p, r = 390) {
         const k = (x + i) * 200 + y + j
         if (!S.fog[k]) {
           S.fog[k] = 1
+          newlyVisible.push(k)
           fogVersion++
         }
       }
@@ -660,12 +674,12 @@ function tick(dt) {
         b.target = { x: m.x, y: m.y }
       }
     }
+  const guards = S.people.filter((u) => u.job?.type === 'guard')
   for (let m of S.mobs) {
     m.walk = false
     m.strike = max(0, (m.strike || 0) - dt)
     if (m.hp <= 0) continue
-    let guards = S.people.filter((u) => u.job?.type === 'guard' && dist(u, m) < 192)
-    let u = nearest(guards.length ? guards : S.people, m)
+    let u = nearest(guards, m, 192) || nearest(S.people, m)
     if (u?.job?.type === 'escort') u = S.people.find((w) => w.id === u.job.leader) || u
     if (!u) continue
     let d = dist(u, m)
@@ -717,7 +731,7 @@ function tick(dt) {
     if (!j) {
       // Nudge idle members apart so a returning crew can be selected individually.
       for (let v of S.people)
-        if (v !== u && dist(u, v) < 44) {
+        if (v !== u && distance2(u, v) < 44 * 44) {
           let a = dist(u, v) < 0.1 ? u.id * 2.4 : Math.atan2(u.y - v.y, u.x - v.x)
           u.x += cos(a) * dt * 19
           u.y += sin(a) * dt * 19
@@ -732,11 +746,12 @@ function tick(dt) {
       } else u.job = { type: 'return', x: home(u).x + 66, y: home(u).y + 54, time: 0, duration: 0 }
       continue
     }
-    let m = nearest(S.mobs, u)
-    if (m && dist(m, u) < 55) continue
+    if (nearest(S.mobs, u, 55)) continue
     if (j.type === 'hunt' || j.type === 'guard') {
       let target =
-        j.type === 'hunt' ? S.mobs.find((m) => m.id === j.enemy) : S.mobs.find((m) => dist(m, j) < 230)
+        j.type === 'hunt'
+          ? S.mobs.find((m) => m.id === j.enemy)
+          : S.mobs.find((m) => distance2(m, j) < 230 * 230)
       if (target) {
         move(u, target, dt * 95)
         continue

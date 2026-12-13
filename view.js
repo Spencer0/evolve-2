@@ -12,9 +12,32 @@ const cream = '#fff5d9',
   gold = '#ffcc68',
   ink = '#122f34',
   mint = '#7bf2c4'
+// Bound the backing store on HiDPI displays. Downshift only on sustained
+// missed frames. Leave the logical viewport and pointer coordinates alone.
+let renderScale = 1,
+  sampleCount = 0,
+  missed = 0,
+  qualityDelay = 0,
+  smoothWindows = 0
+function adaptFrameBudget(ms) {
+  if (document.hidden || ms > 150 || clock < qualityDelay) return
+  sampleCount++
+  if (ms > 22) missed++
+  if (sampleCount < 90) return
+  smoothWindows = missed < 2 ? smoothWindows + 1 : 0
+  const change = missed > 18 ? -1 : smoothWindows >= 5 ? 1 : 0
+  const next = clamp(round(renderScale * 10 + change) / 10, 0.7, 1)
+  if (renderScale !== next) {
+    renderScale = next
+    smoothWindows = 0
+    resize()
+    qualityDelay = clock + 2
+  }
+  missed = sampleCount = 0
+}
 function resize() {
   scale = clamp(min(innerWidth / 1320, innerHeight / 780), 0.62, 1.5)
-  let ratio = min(2, devicePixelRatio)
+  let ratio = renderScale * min(2, devicePixelRatio, Math.sqrt(2600000 / (innerWidth * innerHeight)))
   canvas.width = round(innerWidth * ratio)
   canvas.height = round(innerHeight * ratio)
   W = innerWidth / scale
@@ -22,7 +45,11 @@ function resize() {
   c.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
 }
 resize()
-onresize = resize
+onresize = () => {
+  renderScale = 1
+  missed = sampleCount = 0
+  resize()
+}
 const screen = (p) => ({ x: (p.x - camera.x) * camera.z + W / 2, y: (p.y - camera.y) * camera.z + H / 2 })
 const world = (p) => ({ x: (p.x - W / 2) / camera.z + camera.x, y: (p.y - H / 2) / camera.z + camera.y })
 function poly(points, fill, stroke, width = 2) {
@@ -257,24 +284,35 @@ const fogCanvas = surface(108, 90),
   fc = fogCanvas.getContext('2d')
 let maskVersion = -1,
   maskSource
-const knownTiles = new Set()
+const knownTiles = new Map()
+let exploredPath
 function refreshFog() {
   if (maskVersion === fogVersion && maskSource === S.fog) return
   maskVersion = fogVersion
-  if (maskSource !== S.fog) layers.clear()
-  maskSource = S.fog
-  knownTiles.clear()
-  fc.fillStyle = '#132f3e'
-  fc.fillRect(0, 0, 108, 90)
-  for (let k in S.fog) {
+  // A loaded save needs one full rebuild. Afterwards only newly explored
+  // cells affect the mask, the transport clip and nearby tile revisions.
+  const reset = maskSource !== S.fog
+  if (reset) {
+    layers.clear()
+    knownTiles.clear()
+    maskSource = S.fog
+    exploredPath = new Path2D()
+    fc.fillStyle = '#132f3e'
+    fc.fillRect(0, 0, 108, 90)
+  }
+  for (const k of reset ? Object.keys(S.fog) : newlyVisible) {
     let x = round(k / 200),
       y = k - x * 200
+    exploredPath.rect(x * 100 - 50, y * 100 - 50, 100, 100)
     fc.clearRect(x + 54, y + 45, 1, 1)
     // The soft edge of a revealed cell reaches the next cell center.
     for (let i = floor(((x - 1) * 100) / 512); i <= floor(((x + 1) * 100) / 512); i++)
-      for (let j = floor(((y - 1) * 100) / 512); j <= floor(((y + 1) * 100) / 512); j++)
-        knownTiles.add(i * 100 + j)
+      for (let j = floor(((y - 1) * 100) / 512); j <= floor(((y + 1) * 100) / 512); j++) {
+        const key = i * 100 + j
+        knownTiles.set(key, (knownTiles.get(key) || 0) + 1)
+      }
   }
+  newlyVisible.length = 0
 }
 const sizes = { tree: 282, palm: 285, berry: 112, rock: 131, gem: 108 }
 // Bin static props by their full footprints; canopies span tile boundaries.
@@ -291,67 +329,104 @@ for (const p of ordered) {
     }
 }
 const orderedNodes = ordered.filter((p) => p.type)
+// Compose each tile once. Exploration is monotonic until a new game, so
+// the local number of revealed cells identifies changes to the fog mask.
 function sceneryTile(i, j, working, revision) {
   const key = i * 100 + j
-  let old = layers.get(key)
-  if (old?.revision === revision) return old.image
-  const props = bins.get(key).filter((p) => visible(p) && (!p.type || (!S.taken[p.id] && !working.has(p.id))))
-  // A new discovery or harvest usually only affects one or two tiles.
+  const base = terrain(i, j)
+  const fog = knownTiles.get(key)
+  const old = layers.get(key)
+  layers.delete(key)
+  if (old && old.base === base && old.fog === fog && old.revision === revision) {
+    layers.set(key, old)
+    return old.image
+  }
+  const props = (bins.get(key) || []).filter(
+    (p) => visible(p) && (!p.type || (!S.taken[p.id] && !working.has(p.id))),
+  )
   if (
     old &&
-    old.space === (S.age >= 7) &&
+    old.base === base &&
+    old.fog === fog &&
     old.props.length === props.length &&
     props.every((p, n) => p === old.props[n])
   ) {
     old.revision = revision
+    layers.set(key, old)
     return old.image
   }
-  const image = props.length ? surface(320) : null
-  if (image) {
-    const ctx = image.getContext('2d')
-    ctx.setTransform(0.625, 0, 0, 0.625, -320 * i, -320 * j)
-    for (const p of props) {
-      if (!p.type) continue
-      const w = sizes[p.type] * p.size
-      if (p.type === 'tree' || p.type === 'palm') {
-        ctx.fillStyle = '#13513833'
-        ctx.beginPath()
-        ctx.ellipse(p.x + 37, p.y + 2, w * 0.34, w * 0.147, 0, 0, TAU)
-        ctx.fill()
-        shadow(p.x + 23, p.y, w * 0.41, w * 0.18, ctx)
-      }
-      shadow(p.x, p.y, w * 0.39, w * 0.135, ctx)
+  const image = old?.image || surface(512)
+  const ctx = image.getContext('2d', { alpha: false })
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.drawImage(base, 0, 0, 512, 512)
+  ctx.translate(-512 * i, -512 * j)
+  for (const p of props) {
+    if (!p.type) continue
+    const w = sizes[p.type] * p.size
+    if (p.type === 'tree' || p.type === 'palm') {
+      ctx.fillStyle = '#13513833'
+      ctx.beginPath()
+      ctx.ellipse(p.x + 37, p.y + 2, w * 0.34, w * 0.147, 0, 0, TAU)
+      ctx.fill()
+      shadow(p.x + 23, p.y, w * 0.41, w * 0.18, ctx)
     }
-
-    for (const p of props) {
-      const w = p.type ? sizes[p.type] * p.size : p.size
-      let key = p.type && stellar(p.x, p.y) ? variant(p.key, p.x > 0 ? 127 : 205) : p.key
-      ctx.drawImage(art[key], p.x - w * 0.5, p.y - w * 0.75, w, w)
-    }
+    shadow(p.x, p.y, w * 0.39, w * 0.135, ctx)
   }
-  layers.set(key, { image, revision, space: S.age >= 7, props })
+
+  for (const p of props) {
+    const w = p.type ? sizes[p.type] * p.size : p.size
+    let key = p.type && stellar(p.x, p.y) ? variant(p.key, p.x > 0 ? 127 : 205) : p.key
+    ctx.drawImage(art[key], p.x - w * 0.5, p.y - w * 0.75, w, w)
+  }
+
+  ctx.drawImage(fogCanvas, -5450, -4550, 10800, 9000)
+  layers.set(key, { image, base, fog, props, revision })
   return image
 }
-function overview(x0, y0, x1, y1, working, distant) {
-  const revision = [fogVersion, S.age, Object.keys(S.taken).join(','), ...working.keys()].join(':')
-  // Warm one visible tile per frame while close up.
-  let warmed = false,
-    count = 0
-  for (let j = floor(y0 / 512); j <= floor(y1 / 512); j++)
-    for (let i = floor(x0 / 512); i <= floor(x1 / 512); i++) {
-      const key = i * 100 + j
-      if (!knownTiles.has(key) || !bins.has(key)) continue
-      if (!distant && (warmed || layers.has(key))) continue
-      const image = sceneryTile(i, j, working, revision)
-      warmed = true
-      count++
-      const entry = layers.get(key)
-      layers.delete(key)
-      layers.set(key, entry)
-      if (distant && image) c.drawImage(image, i * 512, j * 512, 512.5, 512.5)
+// During motion blit only visible tiles. Once still, keep a screen-sized
+// copy to avoid resampling the same tiles for every animation frame.
+const still = surface(1),
+  stillCtx = still.getContext('2d', { alpha: false })
+let stillKey = '',
+  previousKey = '',
+  stillSource
+function drawGround(x0, y0, x1, y1, working) {
+  const revision = [S.age, Object.keys(S.taken).join(','), ...working.keys()].join(':')
+  const signature = [revision, x0, y0, x1, y1, canvas.width, canvas.height, terrainVersion, fogVersion].join(
+    '|',
+  )
+  const reuse = signature === stillKey && stillSource === S.fog
+  const capture = !reuse && signature === previousKey && painting === null
+  previousKey = signature
+  if (!reuse) {
+    const ctx = capture ? stillCtx : c
+    if (capture) {
+      if (still.width !== canvas.width || still.height !== canvas.height) {
+        still.width = canvas.width
+        still.height = canvas.height
+      }
+      ctx.setTransform(c.getTransform())
+      stillKey = signature
+      stillSource = S.fog
     }
-  while (layers.size > max(64, count)) layers.delete(layers.keys().next().value)
-  if (!distant) return
+    ctx.fillStyle = '#132f3e'
+    ctx.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2)
+    let count = 0
+    for (let j = floor(y0 / 512); j <= floor(y1 / 512); j++)
+      for (let i = floor(x0 / 512); i <= floor(x1 / 512); i++) {
+        if (!knownTiles.has(i * 100 + j)) continue
+        count++
+        ctx.drawImage(sceneryTile(i, j, working, revision), i * 512, j * 512, 512.5, 512.5)
+      }
+    finishTerrain(count)
+    while (layers.size > max(40, count)) layers.delete(layers.keys().next().value)
+  }
+  if (reuse || capture) {
+    c.save()
+    c.resetTransform()
+    c.drawImage(still, 0, 0)
+    c.restore()
+  }
   for (const p of orderedNodes) {
     if (!visible(p) || S.taken[p.id] || working.has(p.id)) continue
     const w = sizes[p.type] * p.size
@@ -371,16 +446,9 @@ function scene() {
   c.scale(z, z)
   c.translate(-x0, -y0)
   refreshFog()
-  c.fillStyle = '#132f3e'
-  c.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2)
-  let count = 0
-  for (let j = floor(y0 / 512); j <= floor(y1 / 512); j++)
-    for (let i = floor(x0 / 512); i <= floor(x1 / 512); i++)
-      if (knownTiles.has(i * 100 + j)) {
-        count++
-        c.drawImage(terrain(i, j), i * 512, j * 512, 512.5, 512.5)
-      }
-  finishTerrain(count)
+  const working = new Map()
+  for (const u of S.people) if (u.job?.node != null && !u.walk) working.set(u.job.node, u)
+  drawGround(x0, y0, x1, y1, working)
   let inView = (p) => p.x > x0 - 190 && p.x < x1 + 190 && p.y > y0 - 90 && p.y < y1 + 290
   const shown = (p) => inView(p) && visible(p)
   for (let i = 0; i < 500; i++) {
@@ -398,21 +466,17 @@ function scene() {
     }
   }
   let list = []
-  const working = new Map()
-  for (const u of S.people) if (u.job?.node != null && !u.walk) working.set(u.job.node, u)
-  const distant = z < 0.95
-  overview(x0, y0, x1, y1, working, distant)
-  if (!distant) for (let p of decor) if (shown(p)) list.push(p)
-  for (let p of resources)
-    if ((!distant || working.has(p.id)) && shown(p) && !S.taken[p.id]) {
-      let w = sizes[p.type] * p.size
-      if (p.type === 'tree' || p.type === 'palm') {
-        oval(p.x + 37, p.y + 2, w * 0.34, w * 0.147, '#13513833')
-        shadow(p.x + 23, p.y, w * 0.41, w * 0.18)
-      }
-      shadow(p.x, p.y, w * 0.39, w * 0.135)
-      list.push({ ...p, w, source: p })
+  for (const id of working.keys()) {
+    const p = resources[id]
+    if (!shown(p) || S.taken[id]) continue
+    let w = sizes[p.type] * p.size
+    if (p.type === 'tree' || p.type === 'palm') {
+      oval(p.x + 37, p.y + 2, w * 0.34, w * 0.147, '#13513833')
+      shadow(p.x + 23, p.y, w * 0.41, w * 0.18)
     }
+    shadow(p.x, p.y, w * 0.39, w * 0.135)
+    list.push({ ...p, w, source: p })
+  }
   for (let [i, p] of caches.entries())
     if (!S.found[i] && shown(p)) {
       shadow(p.x, p.y, 42, 15)
@@ -476,8 +540,11 @@ function scene() {
     } else sprite(p.key, x, y, p.size)
   }
   if (camps().length > 1 && (S.skills[5][10] || S.skills[6][10])) {
-    for (let h of camps().slice(1)) {
-      let a = camps()[0],
+    c.save()
+    c.clip(exploredPath)
+    const hubs = camps()
+    for (let h of hubs.slice(1)) {
+      let a = hubs[0],
         t = 0.5 + 0.5 * cos(S.time * 0.25),
         x = a.x * t + h.x * (1 - t),
         y = a.y * t + h.y * (1 - t)
@@ -487,6 +554,7 @@ function scene() {
       c.setLineDash([])
       sprite(S.skills[6][10] ? 'truck' : 'train', x, y, 116)
     }
+    c.restore()
   }
   for (let p of particles) if (shown(p)) rect(p.x, p.y, 6 * p.t + 1, 7 * p.t + 1, 2, p.color)
   for (let i = 0; i < 32; i++) {
@@ -498,7 +566,7 @@ function scene() {
         oval(x + d * 3, y + d * 2, abs(sin(clock * 9 + i)) * 6, 4, i % 3 ? '#fff1a0' : '#4febff', '#70433577')
     } else oval(x, y, 2, 2, '#fff8b58a')
   }
-  c.drawImage(fogCanvas, -5450, -4550, 10800, 9000)
+
   c.restore()
   for (let p of ports.slice(5 * S.age, 5 * S.age + 5))
     if (!visible(p) && inView(p)) {
@@ -507,16 +575,18 @@ function scene() {
       glyph(p.a < 7 ? 'house5' : 'base2', pt.x, pt.y, 52)
       label(portName(ports.indexOf(p)), pt.x, pt.y + 49, 18)
     }
-  if (S.time < S.rain)
+  if (S.time < S.rain) {
+    c.beginPath()
     for (let i = 0; i < 380; i++) {
-      let x = (i * 73.13 + clock * 93) % W,
+      const x = (i * 73.13 + clock * 93) % W,
         y = (i * 117.3 + clock * 675) % H
-      poly([x, y, x + 2, y + 16], null, '#e5ffff7a', 1.5)
+      c.moveTo(x, y)
+      c.lineTo(x + 2, y + 16)
     }
-  let shade = c.createRadialGradient(W / 2, H * 0.46, H * 0.27, W / 2, H * 0.5, max(W * 0.6, H * 0.7))
-  shade.addColorStop(0, '#ffffaf00')
-  shade.addColorStop(1, '#07413c59')
-  rect(0, 0, W, H, 0, shade)
+    c.strokeStyle = '#e5ffff7a'
+    c.lineWidth = 1.5
+    c.stroke()
+  }
   let night = max(0, -cos((S.time / 120) * TAU))
   if (night) rect(0, 0, W, H, 0, 'rgba(25,25,91,' + night * 0.31 + ')')
   if (bubble && !panel && !flash && S.people.includes(bubble.w)) {

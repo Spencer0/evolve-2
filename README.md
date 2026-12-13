@@ -6,7 +6,11 @@ Wild Origins is a single-player, real-time strategy game for desktop browsers. L
 
 ## First day
 
-Click a Dawnling to open its radial menu. Pick **Gather** and a resource, or click a berry bush, tree or stone deposit directly. If the menu covers your target, click its center to fold it away while keeping the worker selected. Another worker can start a research hub from **Build** while the first one gathers. Place new buildings on clear land. Food belongs to the local camp. A lodge expands housing, and you can raise new members at a camp. Keep enough people at home to defend it.
+Click a Dawnling to open its radial menu. Pick **Gather** and choose **Berries** or **Wood**, or click a bush or tree directly. If the menu covers your target, click its center to fold it away while keeping the worker selected. Another worker can start a research hub from **Build** while the first one gathers. The research hub costs 10 wood in the first two ages. Place new buildings on clear land. Food belongs to the local camp. A lodge expands housing, and you can raise new members at a camp. Keep enough people at home to defend it.
+
+Study tools at the hub to expand Gather. Chopping wood reveals the stone chisel for quarrying. Quarrying reveals the mineral sieve. Picking berries reveals the tracking kit for hunting. These tools carry over into the monkey age.
+
+Watch for eyes in the cave entrances on the starting island. Residents emerge when approached and retreat if you leave their territory. Workers can defend themselves before they learn to hunt.
 
 Open **Skills** to use the current generation’s special ability. Visit completed buildings to assign idle workers. A worker who swims can catch extra food if you time the catch. Watch for treasure and wild animals while exploring.
 

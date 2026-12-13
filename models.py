@@ -307,3 +307,38 @@ for j in range(3):
     rod((i*2,0,0),(i*2,0,3.79),.44,ivory,.64)
     rod((i*2,0,3.79),(i*2,0,4.91),.31,aqua,0)
  render('base'+str(j),8.3,385)
+
+# Starter island shelters. The opening faces the camera and stays in deep shade.
+for v in range(3):
+ r.seed(470+v)
+ stones=[['637082','586275','818a93'],['b37645','d1995c','8b5137'],['42665c','4b5d63','6e8378']][v]
+ shape((0,.84,.03),(3.65,2.68,.31),'805931' if v!=1 else 'eebe72',2)
+ shape((0,.95,1.4),(2.84,1.63,2.09),stones[0],2)
+ shape((0,-.66,1.12),(1.85,.7,1.75),'090818',0)
+ shape((0,-1.02,.23),(1.56,1.18,.13),'211429',2)
+ for j in range(9):
+  a=j*pi/8
+  x=2.15*cos(a);z=.42+2.63*sin(a)
+  o=shape((x,-.94,z),(.98,1.14,1.06),C(stones),1)
+  o.rotation_euler=(U(-.2,.2),a,U(-.23,.23))
+  if j in [1,3,4,6,7]:
+   shape((x,-.71,z+.77),(.95,.88,.37),C(['659922','87ae28','3e8125']),2)
+   plant((x,-.72,z+1),.72)
+ for i in [-1,1]:
+  for j in range(6):
+   x=i*U(2.27,3.33);y=U(-1.7,1.54)
+   shape((x,y,.48),(.91,.9,U(.62,1.54)),C(stones))
+   plant((x,y-1,.23),U(.58,1.01))
+  for j in range(4):
+   x=i*U(1.61,2.79)
+   shape((x,-2.04,.26),(.26,.28,.32),C(stones))
+   if v!=1:
+    rod((x,-2,.21),(x,-2,.68),.066,ivory)
+    ball((x,-2,.68),(.24,.24,.15),'f56824')
+  if v==2:
+   rod((i*2.53,-1.61,.02),(i*.84,-1.56,3.31),.28,brown,.43)
+   for j in range(6):leaf((i*1.23,-1.57,3.28),j*1.2,1.42,.42,'348e2d',-.2)
+ for j in range(8):
+  x=U(-1.97,1.97)
+  rod((x,-1.83,3.61-x*x*.21),(x,-1.97,U(2.11,3)-x*x*.21),.074,'397424',.34)
+ render('den'+str(v),9.65,400)

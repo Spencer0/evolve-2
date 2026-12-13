@@ -141,10 +141,10 @@ function hud() {
   let cols = [
     ['berry0', camps().reduce((a, h) => a + h.food, 0), 'Food'],
     ['wood', S.wood, 'Wood'],
-    ['rock0', S.stone, 'Stone'],
+    ...(available('rock') || S.stone ? [['rock0', S.stone, 'Stone']] : []),
     ['person', S.people.length + ' / ' + population(), 'Population'],
   ]
-  if (S.seen.gift || S.age || built(1)) cols.splice(3, 0, ['gem', S.rare, rare[S.age]])
+  if (S.seen.gift || S.age || built(1)) cols.splice(cols.length - 1, 0, ['gem', S.rare, rare[S.age]])
 
   depth(() => rect(28, 100, 107, cols.length * 43 + 11, [22, 4, 22, 4], dark))
   cols.forEach(([key, value, title], i) => {
@@ -374,24 +374,25 @@ function workerMenu() {
           place = i
           panel = ''
         },
-        prices[i][0] + 'w  ' + prices[i][1] + 's',
+        buildingCost(i)[0] + 'w' + (buildingCost(i)[1] ? '  ' + buildingCost(i)[1] + 's' : ''),
         true,
-        prices[i][0] + ' wood, ' + prices[i][1] + ' stone',
+        buildingCost(i)[0] + ' wood' + (buildingCost(i)[1] ? ', ' + buildingCost(i)[1] + ' stone' : ''),
       ),
     )
   } else if (panel === 'gather') {
     for (let [k, t, v] of [
-      ['berry0', 'Forage', 'berry'],
-      ['wood', 'Chop', 'tree'],
+      ['berry0', S.age < 2 ? 'Berries' : 'Forage', 'berry'],
+      ['wood', S.age < 2 ? 'Wood' : 'Chop', 'tree'],
       ['rock0', 'Quarry', 'rock'],
       ['gem', rare[S.age], 'gem'],
     ])
-      add(t, k, () => autoGather(u, v))
-    add('Hunt', 'unit10', () => {
-      let m = nearest(S.mobs.filter(visible), u)
-      if (m) work(u, 'hunt', m, 0, { enemy: m.id })
-      else notify('Explore to find wildlife')
-    })
+      if (available(v)) add(t, k, () => autoGather(u, v))
+    if (available('hunt'))
+      add('Hunt', 'unit10', () => {
+        let m = nearest([...S.mobs.filter(visible), ...dens.filter((d, i) => S.sleepers[i] && visible(d))], u)
+        if (m) hunt(u, m)
+        else notify('Explore to find wildlife')
+      })
   } else if (panel === 'work') {
     at('Cook', 'fire', 6, 'cook', 6, [4], '4 food')
     at('Farm', 'fern0', 8, 'farm', 8, [], '+ food')
@@ -404,7 +405,11 @@ function workerMenu() {
       () => work(u, 'gift', u, 7),
       '+ ' + rare[S.age],
       u.age === S.age,
-      u.age === S.age ? giftEffects[u.age] : 'Current generation only',
+      u.age === S.age
+        ? u.age === 0 && !available('rock')
+          ? 'Dig for roots'
+          : giftEffects[u.age]
+        : 'Current generation only',
     )
   } else {
     add('Gather', 'berry0', () => (panel = 'gather'))
@@ -618,12 +623,38 @@ function campMenu() {
 function research() {
   let a = viewAge,
     u = nearest(idle(), selected)
+  const starter = S.age < 2 && a === S.age
   let [x, y] = modal(
     'Research   ·   ' + era[a] + ' Age',
     886,
-    572,
-    'A full row masters a path. Each study takes an idle worker and one ' + rare[S.age] + '.',
+    starter ? 656 : 572,
+    starter
+      ? 'Tools expand Gather. Each study below Tools costs 1 ' +
+          rare[S.age] +
+          '. A full skill row masters a path.'
+      : 'A full row masters a path. Each study takes an idle worker and one ' + rare[S.age] + '.',
   )
+  if (starter) {
+    label('Tools', x, y + 32, 19, lime, 'left')
+    tools.forEach((t, i) => {
+      const learned = S.tools[t.id],
+        pending = S.people.some((w) => w.job?.tool === t.id)
+      const ready = S.seen[t.discovery] || S.skills[0][{ wood: 3, stone: 4, fruit: 0 }[t.discovery]]
+      const hint = learned ? 'Learned' : pending ? 'Studying' : !ready ? t.clue : !u ? 'Worker busy' : t.price
+      action(
+        x + 126 + i * 236,
+        y,
+        218,
+        65,
+        t.name,
+        hint,
+        () => facility(u, 1, 'tool', 8, t.cost, { tool: t.id }),
+        !learned && !pending && ready && !!u,
+        'Gather   ·   ' + (t.id === 'gem' ? rare[S.age] : t.action),
+      )
+    })
+    y += 84
+  }
   for (let i = 0; i < 12; i++) {
     let row = floor(i / 3),
       col = i % 3,
@@ -739,7 +770,7 @@ function journal() {
     'Drag or WASD to pan   ·   Wheel to zoom   ·   H to return   ·   Space to pause',
   )
   let lines = [
-    'Click a worker for actions. Click the center to fold the menu.',
+    'Gather wood and berries. Study tools at the research hub.',
     'Each camp feeds its residents. Use lodges to house a larger tribe.',
     'Explore and try skills. Visit the research hub to study discoveries.',
     'Train heroes at lodges and equip them at workshops before sailing.',
@@ -908,7 +939,10 @@ function click(right) {
   else if (caches.includes(p)) {
     let chest = caches.indexOf(p)
     if (!S.people.some((w) => w.job?.chest === chest)) work(u, 'cache', p, 6, { chest })
-  } else if (p.level != null) work(u, 'hunt', p, 0, { enemy: p.id })
+  } else if (dens.includes(p)) {
+    if (S.sleepers[dens.indexOf(p)] && available('hunt')) hunt(u, p)
+    else work(u, 'move', { x: p.x, y: p.y + 50 }, 0)
+  } else if (p.level != null) hunt(u, p)
   else gather(u, p)
 }
 function point(e) {

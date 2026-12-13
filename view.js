@@ -318,7 +318,7 @@ const sizes = { tree: 282, palm: 285, berry: 112, rock: 131, gem: 108 }
 // Bin static props by their full footprints; canopies span tile boundaries.
 const bins = new Map(),
   layers = new Map()
-const ordered = [...decor, ...resources].sort((a, b) => a.y - b.y)
+const ordered = [...decor.filter((p) => !atDen(p)), ...resources].sort((a, b) => a.y - b.y)
 for (const p of ordered) {
   const w = p.type ? sizes[p.type] * p.size : p.size
   for (let j = floor((p.y - w * 0.75) / 512); j <= floor((p.y + w * 0.25) / 512); j++)
@@ -476,6 +476,18 @@ function scene() {
     }
     shadow(p.x, p.y, w * 0.39, w * 0.135)
     list.push({ ...p, w, source: p })
+  }
+  for (const [i, d] of dens.entries()) {
+    if (!shown(d)) continue
+    const { x, y } = d
+    shadow(x, y - 13, 125, 54)
+    if (hover === d) oval(x, y, 97, 36, null, '#fffabb', 3)
+    sprite(d.key, x, y, 274)
+    mark(d, 199, 129)
+    const blink = sin(clock * 1.42 + i * 3)
+    if (S.sleepers[i] && blink > 0.36) {
+      for (const side of [-1, 1]) oval(x + side * 9, y - 27, 4, 3 * (blink - 0.36), gold)
+    }
   }
   for (let [i, p] of caches.entries())
     if (!S.found[i] && shown(p)) {

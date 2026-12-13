@@ -4,6 +4,7 @@ const canvas = document.querySelector('canvas'),
 const art = {},
   loading = []
 for (const [name, count] of Object.entries({
+  den: 3,
   ship: 0,
   truck: 0,
   train: 0,
@@ -93,6 +94,32 @@ function scatter() {
   }
 }
 scatter()
+// Keep the old spawn coordinates for existing saves. The south den moves to the beach.
+const dens = [
+  { x: -661, y: 23, level: 0, key: 'den2', name: 'Fern Hollow' },
+  { x: -535, y: -425, level: 2, key: 'den0', name: 'Moss Cavern' },
+  { x: 58, y: -587, level: 1, key: 'den1', name: 'Sunstone Nook' },
+  { x: -811, y: 490, oldY: 290, level: 3, key: 'den1', name: 'Shell Cove' },
+  { x: -1120, y: -618, level: 5, key: 'den0', name: 'Deep Hollow' },
+]
+function atDen(p) {
+  return dens.some((d) => hypot((p.x - d.x) / 135, (p.y - d.y + 32) / 111) < 1)
+}
+// Leave the entrance clear without renumbering saved resource targets.
+for (const p of resources) {
+  if (!atDen(p)) continue
+  const d = dens.find((d) => dist(p, d) < 160)
+  const angle = Math.atan2(p.y - d.y, p.x - d.x)
+  for (let n = 0; n < 60; n++) {
+    const a = angle + n * 2.4,
+      r = 158 + n * 2
+    const q = { x: d.x + cos(a) * r, y: d.y + sin(a) * r }
+    if (land(q.x, q.y) > 44 && !atDen(q) && !resources.some((o) => dist(q, o) < 49)) {
+      Object.assign(p, q)
+      break
+    }
+  }
+}
 function surface(w, h = w) {
   let g = document.createElement('canvas')
   g.width = w

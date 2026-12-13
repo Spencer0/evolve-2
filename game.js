@@ -70,6 +70,44 @@ const prices = [
   [10, 3],
   [7, 1],
 ]
+const tools = [
+  {
+    id: 'rock',
+    name: 'Stone chisel',
+    action: 'Quarry',
+    discovery: 'wood',
+    clue: 'Chop wood',
+    cost: [0, 4],
+    price: '4 wood',
+  },
+  {
+    id: 'gem',
+    name: 'Mineral sieve',
+    action: 'Minerals',
+    discovery: 'stone',
+    clue: 'Quarry stone',
+    cost: [0, 2, 2],
+    price: '2 wood, 2 stone',
+  },
+  {
+    id: 'hunt',
+    name: 'Tracking kit',
+    action: 'Hunt',
+    discovery: 'fruit',
+    clue: 'Pick berries',
+    cost: [4, 4],
+    price: '4 food, 4 wood',
+  },
+]
+const available = (id) => S.age >= 2 || S.tools[id] || !tools.some((t) => t.id === id)
+function canGather(u, id) {
+  if (available(id)) return true
+  const tool = tools.find((t) => t.id === id)
+  panel = ''
+  say(u, 'We need a ' + tool.name.toLowerCase() + ' from the research hub.')
+  return false
+}
+const buildingCost = (k) => (k === 1 && S.age < 2 ? [10, 0] : prices[k])
 const paths = ['Harvest', 'Craft', 'Valor', 'Voyage']
 const discoveries = [
   'fruit',
@@ -265,7 +303,9 @@ function fresh() {
     people: [],
     houses: [{ id: 0, x: -42, y: -36, kind: 0, done: true, food: 44 }],
     wood: 22,
-    stone: 10,
+    stone: 0,
+    tools: {},
+    sleepers: dens.map(() => true),
     rare: 1,
     ships: 0,
     ports: Array(50).fill(false),
@@ -288,14 +328,6 @@ function fresh() {
   ])
     born(camps()[0], x, y)
   for (let p of ports) spawn(p.x + 117, p.y - 80, p.a + 1)
-  for (let p of [
-    [-661, 23, 0],
-    [-535, -425, 2],
-    [58, -587, 1],
-    [-811, 290, 3],
-    [-1120, -618, 5],
-  ])
-    spawn(...p)
   reveal({ x: 0, y: 0 }, 880)
   say(S.people[0], 'I smell berries…', 15)
   selected = null
@@ -317,6 +349,16 @@ try {
 } catch {}
 if (!S) fresh()
 else if (!S.started) say(S.people[0], 'I smell berries…', 15)
+// Preserve existing unlocks for campaigns already under way.
+if (!S.tools) {
+  const used = (type) => !!S.seen[type] || S.people.some((u) => u.job?.type === type)
+  S.tools = { rock: used('stone') || S.skills[0][4], gem: used('gem'), hunt: used('hunt') || S.skills[0][6] }
+  if (!S.started) S.stone = 0
+}
+if (!S.sleepers) {
+  S.sleepers = dens.map((d) => !!S.mobs.find((m) => m.ox === d.x && m.oy === (d.oldY ?? d.y) && !m.raid))
+  S.mobs = S.mobs.filter((m) => m.raid || !dens.some((d) => m.ox === d.x && m.oy === (d.oldY ?? d.y)))
+}
 window.addEventListener('pagehide', save)
 function logEvent(text) {
   S.log.unshift('Day ' + (1 + floor(S.time / 120)) + '   ' + text)
@@ -363,6 +405,7 @@ function work(u, type, p, seconds, extra = {}, cost = []) {
 }
 function gather(u, p) {
   if (!p || S.taken[p.id]) return notify('Explore to find more')
+  if (!canGather(u, p.type)) return
   if (S.people.some((w) => w.job?.node === p.id)) return notify('Already being gathered')
   work(
     u,
@@ -390,13 +433,14 @@ function autoGather(u, t) {
 function construct(u, x, y, k) {
   if (
     land(x, y) < 28 ||
+    atDen({ x, y }) ||
     S.houses.some((h) => dist(h, { x, y }) < 139) ||
     resources.some((p) => !S.taken[p.id] && dist(p, { x, y }) < 60) ||
     !visible({ x, y })
   )
     return notify('Choose open, explored land')
   let h = { id: ++S.seq, x, y, kind: k, food: 0, progress: 0 }
-  work(u, 'build', h, 10 + (k % 4), { house: h.id }, [0, ...prices[k]])
+  work(u, 'build', h, 10 + (k % 4), { house: h.id }, [0, ...buildingCost(k)])
   if (u.job?.house === h.id) S.houses.push(h)
 }
 function facility(u, k, type, dur, cost = [], extra = {}) {
@@ -429,7 +473,8 @@ function gift(u) {
   let h = home(u)
   switch (u.age) {
     case 0:
-      S.stone += 4
+      if (available('rock')) S.stone += 4
+      else h.food += 6
       break
     case 1:
       h.food += 12
@@ -465,7 +510,7 @@ function gift(u) {
       break
   }
   S.rare += 2
-  say(u, giftEffects[u.age] + '  +2 ' + rare[S.age])
+  say(u, (u.age === 0 && !available('rock') ? 'Dig for roots' : giftEffects[u.age]) + '  +2 ' + rare[S.age])
 }
 function finish(u, j) {
   let h = home(u),
@@ -546,6 +591,13 @@ function finish(u, j) {
       say(u, eligible() ? 'Our camp is ready to evolve!' : 'The port is ours.')
       u.job = { type: 'return', x: h.x + 50, y: h.y + 55, time: 0, duration: 0 }
       break
+    case 'tool': {
+      S.tools[j.tool] = true
+      const tool = tools.find((t) => t.id === j.tool)
+      logEvent('Learned ' + tool.name)
+      say(u, tool.action + ' is ready in Gather.')
+      break
+    }
     case 'research':
       S.skills[j.era][j.tech] = true
       logEvent('Learned ' + tech[j.era][j.tech])
@@ -609,6 +661,23 @@ function attack(u, m) {
     fx(m, '#ff9131')
   }
 }
+function hunt(u, target) {
+  if (!canGather(u, 'hunt')) return
+  const den = dens.indexOf(target)
+  if (den >= 0) work(u, 'hunt', target, 0, { lair: den })
+  else work(u, 'hunt', target, 0, { enemy: target.id })
+}
+function wakeDens() {
+  for (const [i, d] of dens.entries()) {
+    if (!S.sleepers[i] || !nearest(S.people, d, 140)) continue
+    S.sleepers[i] = false
+    spawn(d.x, d.y + 13, d.level)
+    const m = S.mobs.at(-1)
+    m.lair = i
+    fx(m, '#f5ce87', 8)
+    for (const u of S.people) if (u.job?.type === 'hunt' && u.job.lair === i) u.job.enemy = m.id
+  }
+}
 function tick(dt) {
   if (!S.started) return
   S.time += dt
@@ -616,7 +685,7 @@ function tick(dt) {
     if (S.taken[n] <= S.time && !S.houses.some((b) => dist(b, resources[n]) < 85)) delete S.taken[n]
   if (S.started && floor(S.time / 97) !== floor((S.time - dt) / 97)) {
     let h = camps()[floor(random() * camps().length)]
-    if (random() < 0.5) {
+    if (!available('gem') || random() < 0.5) {
       S.rain = S.time + 18
       h.food += built(8) ? 30 : 6
       logEvent('Rain brought a harvest')
@@ -635,8 +704,12 @@ function tick(dt) {
   if (S.started && S.time > S.next) {
     let h = camps()[floor(random() * camps().length)],
       t = random() * TAU
-    for (let i = 0; i < 2 + floor(S.age / 2 + random() * 2); i++)
-      spawn(h.x + cos(t + i * 0.13) * 740, h.y + sin(t + i * 0.13) * 740, S.age, true)
+    const source = S.age < 2 && dist(h, camps()[0]) < 600 ? dens[floor(random() * dens.length)] : null
+    const pack = 2 + floor(S.age / 2 + random() * 2)
+    for (let i = 0; i < pack; i++) {
+      if (source) spawn(source.x + i * 14, source.y + 20, S.age, true)
+      else spawn(h.x + cos(t + i * 0.13) * 740, h.y + sin(t + i * 0.13) * 740, S.age, true)
+    }
     S.next = S.time + 145 + random() * 104
     logEvent('A pack is approaching')
     say(nearest(S.people, h), 'I hear a pack approaching!', 10)
@@ -660,6 +733,7 @@ function tick(dt) {
       }
     }
   }
+  wakeDens()
   for (let b of S.houses)
     if (b.done && b.kind === 3) {
       b.cd = (b.cd || 0) - dt
@@ -699,6 +773,13 @@ function tick(dt) {
         }
         m.turn = !m.turn
         m.cd = 0.76
+      }
+    } else if (m.lair != null && (d > 175 || distance2(m, dens[m.lair]) > 215 ** 2)) {
+      const den = dens[m.lair]
+      if (dist(m, den) > 12) move(m, den, dt * 52)
+      else if (!nearest(S.people, den, 175)) {
+        S.sleepers[m.lair] = true
+        m.hp = 0
       }
     } else if (d < 175 || m.raid) move(m, u, dt * (34 + m.level * 2))
     else if (visible(m))
@@ -747,6 +828,10 @@ function tick(dt) {
       continue
     }
     if (nearest(S.mobs, u, 55)) continue
+    if (j.type === 'hunt' && j.enemy == null && j.lair != null && S.sleepers[j.lair]) {
+      move(u, dens[j.lair], dt * 95)
+      continue
+    }
     if (j.type === 'hunt' || j.type === 'guard') {
       let target =
         j.type === 'hunt'

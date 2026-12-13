@@ -1,7 +1,47 @@
 'use strict'
-const dark = '#122e33f5',
-  edge = '#d6a455',
-  soft = '#bcd4c5'
+const dark = '#103d2ff5',
+  lime = '#dcff81',
+  white = '#fffde5',
+  soft = '#bddbc2'
+let wheelStart = 0,
+  previousWheel = '',
+  previousMember = null
+let mapOpen = false,
+  wideMap = false
+const pathsUI = [
+  'M3 12C3 4 9 3 21 3C21 16 16 21 8 19Q3 18 3 12ZM2 22L15 9M10 14V9M10 14H15',
+  'M2 11L12 2L22 11M5 9V21H19V9M10 21V14H14V21',
+  'M12 1Q12 11 22 12Q12 13 12 23Q11 13 2 12Q11 11 12 1ZM19 2V7M16.5 4.5H21.5',
+  'M12 2L21 6Q21 18 12 22Q3 18 3 6ZM12 7V16',
+  'M1 10Q4 6 8 10T16 10T24 10M1 16Q4 12 8 16T16 16T24 16',
+  'M2 11L22 2L13 22L10 14Z',
+  'M2 5L9 2L16 5L22 2V19L16 22L9 19L2 22ZM9 2V19M16 5V22',
+  'M2 4Q7 2 12 6Q17 2 22 4V20Q17 18 12 22Q7 18 2 20ZM12 6V22',
+  'M7 4V20M17 4V20',
+  'M2 5H22M2 12H22M2 19H22',
+  'M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M2 21Q2 14 9 14T16 21M16 4Q22 7 16 11M18 15Q22 16 22 21',
+  'M12 1V3M12 21V23M1 12H3M21 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4M6 12a6 6 0 1 0 12 0a6 6 0 1 0 -12 0',
+  'M4 13L10 19L21 5',
+].map((d) => new Path2D(d))
+function lineIcon(i, x, y, s, col, width = 2) {
+  c.save()
+  c.translate(x - s / 2, y - s / 2)
+  c.scale(s / 24, s / 24)
+  c.lineCap = c.lineJoin = 'round'
+  c.strokeStyle = col
+  c.lineWidth = width
+  c.stroke(pathsUI[i])
+  c.restore()
+}
+function depth(fn, blur = 10) {
+  c.save()
+  c.shadowColor = '#0b201d88'
+  c.shadowBlur = blur
+  c.shadowOffsetY = 3
+  fn()
+  c.restore()
+}
+
 let duo = false,
   tracking = null,
   info = '',
@@ -15,87 +55,48 @@ function button(x, y, w, h, fn, title = '') {
   if (over) info = title
   return over
 }
+
+function roundButton(x, y, r, fn, title = '') {
+  const over = hypot(mouse.x - x, mouse.y - y) <= r
+  buttons.push({ x, y, r, fn, title })
+  if (over) info = title
+  return over
+}
 function frame(x, y, w, h, r = 22, col = dark) {
-  c.save()
-  c.shadowColor = '#12272675'
-  c.shadowOffsetY = 4
-  c.shadowBlur = 9
-  rect(x, y, w, h, r, col)
-  c.restore()
-  rect(x, y, w, h, r, null, '#35291f', 2.5)
-  rect(x + 1.5, y + 1.5, w - 3, h - 3, r - 1, null, edge, 2)
-  rect(x + 4.5, y + 4.5, w - 9, h - 9, r - 3, null, '#ffeea329', 1)
+  depth(() => rect(x, y, w, h, [r, 6, r, 6], col))
+  rect(x + 1, y + 1, w - 2, h - 2, [r, 6, r, 6], null, '#e4ffc037', 1.5)
 }
-function portrait(x, y, r, a) {
-  oval(x, y, r + 3, r + 3, ink)
-  oval(x, y, r, r, '#387068', gold, 3)
-  c.save()
-  c.clip()
-  glow(x, y + r * 0.38, r * 1.26, '#ffca63')
-  sprite('unit' + a, x, y + r * 1.36, r * 3.66)
-  c.restore()
+const symbols = {
+  home: 1,
+  guard: 3,
+  '≈': 4,
+  move: 5,
+  map: 6,
+  book: 7,
+  pause: 8,
+  gear: 9,
+  person: 10,
+  sun: 11,
 }
-function glyph(k, x, y, s, col = cream) {
-  c.save()
-  c.translate(x, y)
-  c.scale(s / 32, s / 32)
-  c.lineJoin = 'round'
-  c.lineCap = 'round'
-  if (art[k]) sprite(k, 0, k === 'wood' ? 8 : 12, 45)
-  else if (k === 'sun') {
-    for (let i = 0; i < 8; i++) {
-      c.rotate(PI / 4)
-      poly([-2, -11, 0, -17, 2, -11], '#ffdb6b')
-    }
-    oval(0, 0, 9, 9, '#ffb537', '#ffe686', 2)
-  } else if (k === 'gear') {
-    for (let i = 0; i < 8; i++) {
-      c.rotate(PI / 4)
-      rect(-3, 9, 6, 6, 1, col)
-    }
-    ring(0, 0, 9, col, 0, TAU, 6)
-  } else if (k === 'book') {
-    for (let d of [-1, 1]) {
-      poly([0, -9, d * 7, -12, d * 15, -11, d * 15, 11, d * 7, 10, 0, 13], col)
-      poly([0, -7, 0, 12], null, ink, 1.7)
-      for (let j = 0; j < 3; j++) poly([4 * d, j * 5 - 5, d * 11, j * 5 - 6], null, '#ac7943', 1.5)
-    }
-    poly([7, -12, 11, -12, 11, 0, 9, -2, 7, 0], '#d45434')
-  } else if (k === 'home') {
-    poly([-14, 0, 0, -13, 14, 0, 10, 0, 10, 11, 3, 11, 3, 3, -3, 3, -3, 11, -10, 11, -10, 0], col)
-  } else if (k === 'paw') {
-    oval(0, 6, 10, 8, col)
-    oval(0, 2, 7, 6, col)
-    for (let d of [-1, 1]) {
-      oval(d * 12, -3, 3.4, 4.6, col)
-      oval(d * 4.7, -10, 3.6, 5, col)
-    }
-  } else if (k === 'pause') {
-    for (let d of [-1, 1]) rect(d * 5.3 - 2.8, -10, 5.6, 20, 1.5, col)
-  } else if (k === 'play') poly([-7, -11, 10, 0, -7, 11], col)
+function glyph(k, x, y, s, col = white) {
+  if (art[k]) return sprite(k, x, y + s * 0.34, s * 1.45)
+  if (k in symbols) return lineIcon(symbols[k], x, y, s, col)
+  if (k === 'play') poly([x - 6, y - 9, x + 9, y, x - 6, y + 9], col)
   else if (k === 'close') {
-    for (let d of [-1, 1]) poly([-8, d * 8, 8, d * -8], null, col, 4)
-  } else if (k === 'person') {
-    oval(0, -7, 6.8, 6.8, col)
-    rect(-11, 1, 22, 11, [9, 9, 3, 3], col)
-  } else if (k === 'heart') {
-    oval(-6, -4, 7, 7, col)
-    oval(6, -4, 7, 7, col)
-    poly([-12, 0, 0, 13, 12, 0], col)
-  } else if (k === 'guard') poly([-12, -9, 0, -13, 12, -9, 11, 4, 0, 14, -11, 4], col, gold)
-  else if (k === 'move') poly([-14, -2, 14, -14, 3, 14, 0, 2], col)
-  else label(k, 0, 1, 23, col)
-  c.restore()
+    for (let d of [-1, 1]) poly([x - 6, y + d * 6, x + 6, y - d * 6], null, col, 2.5)
+  } else label(k, x, y + 1, s, col)
 }
-function circleButton(x, y, r, k, title, fn) {
-  let over = button(x - r, y - r, r * 2, r * 2, fn, title)
-  frame(x - r, y - r, r * 2, r * 2, r, over ? '#276361' : dark)
-  glyph(k, x, y, r * 1.1)
+function circleButton(x, y, r, k, title, fn, on = false) {
+  let over = roundButton(x, y, r, fn, title) || on
+  depth(() => oval(x, y, r, r, over ? lime : dark))
+  glyph(k, x, y, r * 0.9, over ? dark : lime)
 }
-function badge(x, y, n) {
-  oval(x, y, 12, 12, gold, ink, 2)
-  label(n, x, y + 1, 14, ink)
+function nextIdle() {
+  let a = idle()
+  if (a.length) follow(a[unitIndex++ % a.length])
+  else notify('Everyone is busy')
 }
+
 function homeView() {
   tracking = null
   let h = camps()[0]
@@ -108,7 +109,7 @@ function follow(u) {
   selected = u
   camera.x = u.x
   camera.y = u.y
-  panel = ''
+  panel = u.job ? '' : 'petal'
   place = -1
 }
 function close() {
@@ -122,31 +123,21 @@ function toggle(name) {
   place = -1
 }
 function hud() {
-  frame(31, 29, 214, 62, 30)
-  if (
-    button(
-      15,
-      14,
-      230,
-      91,
-      () => {
-        selected = camps()[0]
-        toggle('camp')
-      },
-      'Camp & evolution',
-    )
+  let over = button(
+    28,
+    28,
+    202,
+    60,
+    () => {
+      selected = camps()[0]
+      toggle('camp')
+    },
+    'Age ' + (S.age + 1) + '   ·   Camp & evolution',
   )
-    glow(62, 57, 56, '#fff9')
-  portrait(61, 59, 40, S.age)
-  label(
-    'AGE ' + ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][S.age],
-    118,
-    47,
-    13,
-    gold,
-    'left',
-  )
-  label(ages[S.age], 117, 69, 20, cream, 'left', 107)
+  depth(() => rect(28, 28, 202, 60, [31, 5, 31, 5], over ? lime : dark))
+  lineIcon(0, 62, 58, 29, over ? dark : lime)
+  label(ages[S.age], 144, 58, 22, over ? dark : white, 'center', 140)
+
   let cols = [
     ['berry0', camps().reduce((a, h) => a + h.food, 0), 'Food'],
     ['wood', S.wood, 'Wood'],
@@ -154,37 +145,39 @@ function hud() {
     ['person', S.people.length + ' / ' + population(), 'Population'],
   ]
   if (S.seen.gift || S.age || built(1)) cols.splice(3, 0, ['gem', S.rare, rare[S.age]])
-  let width = cols.length * 95 + 17,
-    x = W / 2 - width / 2
-  frame(x, 27, width, 56, 28)
-  for (let [k, v, t] of cols) {
-    button(x + 4, 27, 92, 56, () => {}, t)
-    if (k === 'berry0' || k === 'rock0') sprite(k, x + 31, 67, 44)
-    else glyph(k, x + 31, 55, k === 'person' ? 26 : 32, k === 'person' ? gold : cream)
-    label(v, x + 55, 57, 19, cream, 'left', 47)
-    x += 95
-    if (t !== 'Population') rect(x + 4, 42, 1.5, 26, 1, '#f4db9b4d')
-  }
-  frame(W - 303, 27, 217, 56, 28)
-  glyph('sun', W - 271, 55, 32)
-  label('Day ' + (1 + floor(S.time / 120)), W - 219, 56, 18)
-  rect(W - 179, 42, 1.5, 26, 1, '#f4db9b4d')
-  if (button(W - 174, 28, 41, 54, () => (speed = speed ? 0 : 1), 'Pause   ·   Space'))
-    oval(W - 154, 55, 18, 18, '#ffffff23')
-  glyph(speed ? 'pause' : 'play', W - 154, 55, 27)
-  if (button(W - 133, 28, 44, 54, () => (speed = speed === 1 ? 2 : speed === 2 ? 4 : 1), 'Game speed'))
-    oval(W - 115, 55, 18, 18, '#ffffff23')
-  label((speed || 1) + '×', W - 115, 56, 18, gold)
-  circleButton(W - 49, 55, 28, 'gear', 'Settings', () => toggle('settings'))
-  minimap()
-  circleButton(W - 57, H - 57, 33, 'book', 'Field journal   ·   J', () => toggle('journal'))
-  circleButton(W - 136, H - 53, 29, 'paw', 'Select idle tribe member   ·   Tab', () => {
-    let a = idle()
-    if (a.length) follow(a[unitIndex++ % a.length])
-    else notify('Everyone is busy')
+
+  depth(() => rect(28, 100, 107, cols.length * 43 + 11, [22, 4, 22, 4], dark))
+  cols.forEach(([key, value, title], i) => {
+    const y = 126 + 43 * i,
+      people = key === 'person'
+    const over = button(
+      28,
+      y - 21,
+      107,
+      42,
+      people ? nextIdle : () => {},
+      people ? idle().length + ' idle   ·   Select next   ·   Tab' : title,
+    )
+    if (people) lineIcon(10, 51, y, 24, over ? lime : white)
+    else sprite(key, 51, y + (key === 'wood' ? 6 : 11), 41)
+    label(String(value).replaceAll(' ', ''), 74, y + 1, 19, over ? lime : white, 'left', 54)
   })
-  badge(W - 116, H - 75, idle().length)
+  const x = W - 259
+  depth(() => rect(x - 29, 28, 260, 55, [6, 28, 6, 28], dark))
+  lineIcon(11, x, 55, 24, white)
+  label('Day ' + (1 + floor(S.time / 120)), x + 50, 55, 18, white, 'center', 62)
+  over = button(x + 86, 28, 42, 55, () => (speed = speed ? 0 : 1), 'Pause   ·   Space')
+  if (speed) lineIcon(8, x + 107, 55, 19, over ? lime : white, 4)
+  else glyph('play', x + 107, 55, 22, lime)
+  over = button(x + 128, 28, 45, 55, () => (speed = speed === 1 ? 2 : speed === 2 ? 4 : 1), 'Game speed')
+  label((speed || 1) + '×', x + 150, 55, 19, over ? lime : white)
+  over = button(x + 174, 28, 57, 55, () => toggle('settings'), 'Settings')
+  lineIcon(9, x + 201, 55, 19, over ? lime : white)
+  circleButton(W - 66, H - 63, 29, 'book', 'Field journal   ·   J', () => toggle('journal'))
+  circleButton(W - 140, H - 63, 29, 'map', 'Map   ·   M', () => (mapOpen = !mapOpen), mapOpen)
+  if (mapOpen) minimap()
 }
+
 const mini = surface(320),
   mc = mini.getContext('2d')
 let lastMini = -99
@@ -192,7 +185,7 @@ function minimap() {
   let x = 114,
     y = H - 111,
     r = 82,
-    d = panel === 'atlas' ? 5400 : 1800
+    d = wideMap ? 5400 : 1800
   let cx = d > 2000 ? 0 : camera.x,
     cy = d > 2000 ? 0 : camera.y
   if (clock - lastMini > 0.5 || mini.d !== d || abs(cx - mini.cx) + abs(cy - mini.cy) > 80) {
@@ -227,7 +220,7 @@ function minimap() {
         mc.fill()
       }
   }
-  frame(x - r - 4, y - r - 4, 2 * r + 8, 2 * r + 8, r + 4)
+  depth(() => oval(x, y, r + 4, r + 4, dark, lime, 2))
   c.save()
   oval(x, y, r - 3, r - 3, '#18373c')
   c.clip()
@@ -238,8 +231,8 @@ function minimap() {
     let dx = ((p.x - cx) * r) / d,
       dy = ((p.y - cy) * r) / d,
       div = port ? max(1, hypot(dx, dy) / 72) : 1
-    if (port) oval(x + dx / div, y + dy / div, 4, 4, S.ports[ports.indexOf(p)] ? mint : gold, ink, 1.4)
-    else oval(x + dx, y + dy, 3, 3, p.level != null ? '#ff543c' : p.kind != null ? gold : cream, ink)
+    if (port) oval(x + dx / div, y + dy / div, 4, 4, S.ports[ports.indexOf(p)] ? mint : lime, ink, 1.4)
+    else oval(x + dx, y + dy, 3, 3, p.level != null ? '#ff543c' : p.kind != null ? lime : white, ink)
   }
   rect(
     x + ((camera.x - cx - W / 2 / camera.z) * r) / d,
@@ -252,8 +245,8 @@ function minimap() {
     1.4,
   )
   c.restore()
-  oval(x, y - r, 13, 13, ink, gold, 1.5)
-  label('N', x, y - r + 1, 14, gold)
+  oval(x, y - r, 13, 13, ink, lime, 1.5)
+  label('N', x, y - r + 1, 14, lime)
   button(
     x - r,
     y - r,
@@ -267,7 +260,7 @@ function minimap() {
     'Pan map',
   )
   circleButton(x + 69, y + 56, 22, 'home', 'Return home   ·   H', homeView)
-  circleButton(x + 81, y - 43, 19, d > 2000 ? '+' : '−', 'Map scale', () => toggle('atlas'))
+  circleButton(x + 81, y - 43, 19, d > 2000 ? '+' : '−', 'Map scale', () => (wideMap = !wideMap))
 }
 function action(x, y, w, h, title, sub, fn, enabled = true, desc = '', icon = '') {
   let over = button(x, y, w, h, enabled ? fn : () => notify(desc || sub), desc)
@@ -276,9 +269,9 @@ function action(x, y, w, h, title, sub, fn, enabled = true, desc = '', icon = ''
     y,
     w,
     h,
-    14,
-    over ? '#397267' : enabled ? '#245051' : '#1b383c',
-    over ? gold : enabled ? '#4a7870' : '#315055',
+    [18, 5, 18, 5],
+    over && enabled ? lime : enabled ? '#236049' : '#12382e',
+    over ? lime : enabled ? '#508161' : '#315543',
     1.4,
   )
   let center = x + w / 2
@@ -288,19 +281,27 @@ function action(x, y, w, h, title, sub, fn, enabled = true, desc = '', icon = ''
     center,
     y + h * 0.5 + (icon ? 17 : 0) - (sub ? 9 : 0),
     16,
-    enabled ? cream : soft,
+    enabled ? (over ? dark : white) : soft,
     'center',
     w - 9,
   )
   if (sub)
-    label(sub, center, y + h * 0.5 + 11 + (icon ? 15 : 0), 13, enabled ? gold : '#8ca39e', 'center', w - 9)
+    label(
+      sub,
+      center,
+      y + h * 0.5 + 11 + (icon ? 15 : 0),
+      13,
+      enabled ? (over ? dark : lime) : '#98b9a6',
+      'center',
+      w - 9,
+    )
 }
 function jobName(u) {
   let j = u.job
   if (!j) return 'Idle'
   return j.type === 'gift' ? gifts[u.age] : j.type[0].toUpperCase() + j.type.slice(1)
 }
-function dock() {
+function workerMenu() {
   let u = selected,
     j = u.job,
     items = []
@@ -314,16 +315,24 @@ function dock() {
       built(k) && can,
       built(k) ? sub : 'Needs ' + houses[k],
     )
-  if (place >= 0) {
-    add('Place ' + houses[place], 'house' + place, () => (place = -1), 'Click land')
-    add('Cancel', 'close', () => (place = -1))
-  } else if (j && !['guard', 'move'].includes(j.type)) {
+
+  if (place >= 0 || panel === 'move') {
+    const text = place >= 0 ? 'Place ' + houses[place] : 'Choose destination'
+    frame(W / 2 - 148, H - 80, 296, 52)
+    label(text, W / 2 - 15, H - 54, 17, white)
+    circleButton(W / 2 + 117, H - 54, 17, 'close', 'Cancel   ·   Esc', back)
+    return
+  }
+  if (j && !['guard', 'move'].includes(j.type)) {
     add(
-      jobName(u),
-      'paw',
+      u.name + '  ·  ' + jobName(u),
+      '',
       () => follow(u),
       u.walk || !j.duration ? 'Traveling' : Math.ceil(j.duration - j.time) + 's',
+      true,
+      'Follow ' + u.name,
     )
+
     if (j.type === 'swim' && j.time > 0 && !j.catch) {
       let good = j.time % 2 > 0.63 && j.time % 2 < 1.46
       add(
@@ -342,7 +351,13 @@ function dock() {
       )
     }
     if (j.type === 'hunt') add('Retreat', 'move', () => (u.job = null))
-  } else if (panel === 'build') {
+    let left = W / 2 - items.length * 91
+    items.forEach(([title, , fn, sub, enabled, desc], i) =>
+      action(left + 182 * i, H - 94, 174, 65, title, sub, fn, enabled, desc),
+    )
+    return
+  } else if (!wheelVisible()) return
+  if (panel === 'build') {
     houses.forEach((name, i) =>
       add(
         name,
@@ -387,9 +402,12 @@ function dock() {
     add('Gather', 'berry0', () => (panel = 'gather'))
     add('Build', 'house0', () => (panel = 'build'))
     add('Skills', 'gem', () => (panel = 'work'))
-    add(j?.type === 'guard' ? 'Stand down' : 'Guard', 'guard', () =>
-      j?.type === 'guard' ? (u.job = null) : work(u, 'guard', u, 0),
-    )
+    add(j?.type === 'guard' ? 'Stand down' : 'Guard', 'guard', () => {
+      if (j?.type === 'guard') {
+        u.job = null
+        panel = ''
+      } else work(u, 'guard', u, 0)
+    })
     add('Swim', '≈', () => {
       let p
       for (let d = 0; d < 1800 && !p; d += 32)
@@ -402,42 +420,93 @@ function dock() {
         }
       if (p) work(u, 'swim', p, 5)
     })
-    add(
-      'Move',
-      'move',
-      () => (panel = 'move'),
-      panel === 'move' ? 'Click ground' : '',
-      true,
-      'Right-click ground',
-    )
+    add('Move', 'move', () => (panel = 'move'))
   }
-  let back = ['build', 'gather', 'work', 'move'].includes(panel)
-  let bw = min(118, (W - 502) / items.length),
-    w = bw * items.length + 64,
-    x = W / 2 - w / 2,
-    y = H - 130
-  frame(x, y, w, 108, 26)
-  frame(x + 9, y - 48, 302, 49, 23)
-  portrait(x + 34, y - 24, 20, u.age)
-  label(u.name + (u.hero ? '  •  Hero' : ''), x + 62, y - 24, 17, cream, 'left', 95)
-  glyph('heart', x + 172, y - 24, 18, '#ff7663')
-  label(Math.ceil(u.hp), x + 201, y - 23, 15)
-  label(jobName(u), x + 259, y - 23, 14, gold, 'center', 74)
-  button(
-    x + 9,
-    y - 48,
-    302,
-    49,
-    () => follow(u),
-    ages[u.age] + '   ·   ' + floor(u.life / 120) + ' days old   ·   ' + u.kills + ' kills',
-  )
-  items.forEach(([title, icon, fn, sub = '', enabled = true, desc = ''], i) =>
-    action(x + 13 + i * bw, y + 12, bw - 6, 84, title, sub, fn, enabled, desc, icon),
-  )
-  circleButton(x + w - 28, y + 54, 17, back ? '‹' : 'close', back ? 'Back' : 'Deselect', () =>
-    back ? (panel = '') : close(),
-  )
+
+  drawWheel(u, items)
 }
+function wheelVisible() {
+  return ['petal', 'gather', 'build', 'work'].includes(panel)
+}
+function back() {
+  if (place >= 0) {
+    place = -1
+    panel = 'build'
+  } else if (panel === 'move' || (wheelVisible() && panel !== 'petal')) panel = 'petal'
+  else close()
+}
+// Keep the center on the character. Offset only if the camera is at an edge.
+function drawWheel(u, items) {
+  const root = panel === 'petal',
+    radius = items.length > 6 ? 159 : 131
+  const size = items.length > 6 ? 49 : 44,
+    outer = radius + size + 9
+  let p = screen(u)
+  p.y -= 24 * camera.z
+  if (p.x < -40 || p.x > W + 40 || p.y < -65 || p.y > H + 65) return
+  const open = 1 - (1 - min(1, (clock - wheelStart) / 0.14)) ** 3
+  let x = clamp(p.x, outer, W - outer),
+    y = clamp(p.y, outer, H - outer)
+  if (y < outer + 333) x = max(x, outer + 143)
+  if (x > W - outer - 295) y = max(y, outer + 90)
+  if (x > W - outer - 180) y = min(y, H - outer - 100)
+  if (mapOpen && y > H - outer - 220) x = max(x, outer + 230)
+  let shifted = hypot(p.x - x, p.y - y) > 40
+  if (shifted) poly([p.x, p.y, x, y], null, white, 2)
+  oval(x, y, radius, radius, '#12251737', '#e7ffb3af', 1.5)
+  oval(x, y, 72, 72, shifted ? dark : null, white, 1.5)
+  if (shifted) sprite('unit' + u.age, x, y + 22, 80)
+  let center = roundButton(x, y, 69, () => (root ? (panel = '') : back()))
+  let nameHover = center && mouse.y > y + 32
+  let title = root ? u.name : '‹  Back'
+  let w = max(64, title.length * 10 + 18)
+  rect(x - w / 2, y + 32, w, 27, 14, nameHover ? lime : dark)
+  label(title, x, y + 46, 17, nameHover ? dark : white)
+  if (nameHover)
+    info = root
+      ? ages[u.age] +
+        (u.hero ? '   ·   Hero   ·   ' : '  ·  ') +
+        Math.ceil(u.hp) +
+        ' HP  ·  ' +
+        floor(u.life / 120) +
+        ' days old  ·  ' +
+        u.kills +
+        ' kills'
+      : ''
+
+  const positions = items.map((_, i) => {
+    const a = (i * TAU) / items.length - PI / 2
+    return { x: x + radius * cos(a), y: y + radius * sin(a) }
+  })
+  const highlighted = positions.findIndex((p) => dist(mouse, p) <= size)
+  items.forEach(([name, key, fn, sub = '', enabled = true, desc = ''], i) => {
+    const { x: px, y: py } = positions[i]
+    roundButton(px, py, size, enabled ? fn : () => notify(desc || sub), desc)
+    let light = enabled && (highlighted === i || (i === 0 && root && highlighted < 0 && !nameHover))
+    c.save()
+    c.translate(px, py)
+    const growth = 0.76 + 0.24 * open
+    c.scale(growth, growth)
+    c.translate(-px, -py)
+    depth(() =>
+      oval(
+        px,
+        py,
+        size,
+        size,
+        light ? lime : enabled ? dark : '#203b33f5',
+        light ? white : enabled ? '#cee599' : '#859b89',
+        2,
+      ),
+    )
+    if (root) lineIcon(i, px, py - 10, 27, light ? dark : lime)
+    else glyph(key, px, py - (sub ? 17 : 10), art[key] ? 30 : 24, light ? dark : enabled ? lime : soft)
+    label(name, px, py + (sub ? 7 : 17), 15, light ? dark : enabled ? white : soft, 'center', size * 2 - 11)
+    if (sub) label(sub, px, py + 25, 12, light ? dark : enabled ? lime : soft, 'center', size * 2 - 21)
+    c.restore()
+  })
+}
+
 function modal(title, w, h, sub = '') {
   let x = (W - w) / 2,
     y = (H - h) / 2
@@ -447,7 +516,7 @@ function modal(title, w, h, sub = '') {
   button(0, 0, W, H, close)
   button(x, y, w, h, () => {})
   frame(x, y, w, h, 31)
-  label(title, x + 32, y + 40, 27, gold, 'left')
+  label(title, x + 32, y + 40, 27, lime, 'left')
   if (sub) label(sub, x + 33, y + 76, 16, soft, 'left', w - 66)
   circleButton(x + w - 40, y + 39, 18, 'close', 'Close', close)
   return [x + 32, y + 105]
@@ -524,7 +593,7 @@ function campMenu() {
     p.home = h.id
     work(p, 'move', { x: h.x + 55, y: h.y + 38 }, 0)
   })
-  label(a === 9 ? 'Unite the galaxy' : 'Next generation   ·   ' + ages[a + 1], x, y + 119, 20, cream, 'left')
+  label(a === 9 ? 'Unite the galaxy' : 'Next generation   ·   ' + ages[a + 1], x, y + 119, 20, white, 'left')
   label(mastered() + ' / 2 skill paths        ' + secured() + ' / 5 ports', x, y + 153, 16, soft, 'left')
   action(
     x,
@@ -552,8 +621,8 @@ function research() {
       col = i % 3,
       xx = x + 126 + col * 236,
       yy = y + row * 96
-    if (!col) label(paths[row], x, yy + 37, 19, S.skills[a][i + 2] ? mint : cream, 'left')
-    else poly([xx - 20, yy + 36, xx, yy + 36], null, gold, 2)
+    if (!col) label(paths[row], x, yy + 37, 19, S.skills[a][i + 2] ? mint : white, 'left')
+    else poly([xx - 20, yy + 36, xx, yy + 36], null, lime, 2)
     let done = S.skills[a][i],
       seen = S.seen[discoveries[i]],
       pending = S.people.some((p) => p.job?.tech === i)
@@ -580,7 +649,7 @@ function research() {
     )
   }
   action(x, y + 389, 173, 51, 'Earlier age', '', () => viewAge--, a > 0)
-  label(mastered(a) + ' paths mastered', W / 2, y + 414, 16, gold)
+  label(mastered(a) + ' paths mastered', W / 2, y + 414, 16, lime)
   action(x + 647, y + 389, 173, 51, 'Later age', '', () => viewAge++, a < S.age)
 }
 function harbor() {
@@ -611,7 +680,7 @@ function harbor() {
     let n = a * 5 + i,
       p = ports[n],
       busy = S.people.find((w) => w.job?.port === n)
-    label(portName(n), x, y + 106 + 57 * i, 17, cream, 'left')
+    label(portName(n), x, y + 106 + 57 * i, 17, white, 'left')
     action(x + 144, y + 82 + 57 * i, 123, 47, 'Locate', '', () => {
       camera.x = p.x
       camera.y = p.y
@@ -662,16 +731,16 @@ function journal() {
     'Drag or WASD to pan   ·   Wheel to zoom   ·   H to return   ·   Space to pause',
   )
   let lines = [
-    'Click a worker, then a resource or enemy. Right-click to move.',
+    'Click a worker for actions. Click the center to fold the menu.',
     'Each camp feeds its residents. Use lodges to house a larger tribe.',
     'Explore and try skills. Visit the research hub to study discoveries.',
     'Train heroes at lodges and equip them at workshops before sailing.',
-    'Gold dots mark ports. Send crews from a harbor to secure them.',
+    'M opens the map. Send crews from a harbor to the gold dots.',
     'Evolve at camp. Newborns inherit the new age. Elders keep their form.',
     'Each generation has its own skill. Try it to find ' + rare[S.age] + '.',
   ]
-  lines.forEach((s, i) => label(s, x, y + i * 31, 16, cream, 'left', 608))
-  label('Recent events', x, y + 237, 19, gold, 'left')
+  lines.forEach((s, i) => label(s, x, y + i * 31, 16, white, 'left', 608))
+  label('Recent events', x, y + 237, 19, lime, 'left')
   S.log.slice(0, 6).forEach((s, i) => label(s, x, y + 270 + i * 28, 16, soft, 'left'))
 }
 const dialogs = {
@@ -693,9 +762,14 @@ const dialogs = {
 function drawUI() {
   buttons = []
   info = ''
+  if (panel !== previousWheel || selected !== previousMember) {
+    wheelStart = clock
+    previousWheel = panel
+    previousMember = selected
+  }
   hud()
   if (!S.over && dialogs[panel]) dialogs[panel]()
-  else if (selected?.age != null && !S.over) dock()
+  else if (selected?.age != null && !S.over) workerMenu()
   if (S.over) {
     let [x, y] = modal(S.over, 480, 261, ages[S.age] + '     ·     Day ' + (1 + floor(S.time / 120)))
     action(x, y + 27, 416, 77, 'New tribe', '', () => {
@@ -704,7 +778,7 @@ function drawUI() {
       save()
     })
   }
-  if (!speed && !panel) label('Paused', W / 2, 116, 23)
+  if (!speed && !dialogs[panel] && !wheelVisible()) label('Paused', W / 2, 66, 23)
   if (flash) {
     let f = sin((flash * PI) / 4)
     c.save()
@@ -726,14 +800,14 @@ function drawUI() {
     }
     sprite('unit' + S.age, W / 2, H / 2 + 85, 302)
     frame(W / 2 - 180, H / 2 + 125, 360, 64)
-    label(ages[S.age], W / 2, H / 2 + 158, 29, gold)
+    label(ages[S.age], W / 2, H / 2 + 158, 29, lime)
     c.restore()
   }
   if (toastTime > 0) {
     frame(W / 2 - 190, 101, 380, 43)
     label(toast, W / 2, 123, 16)
   }
-  if (!hit(buttons) && !info && hover && !dialogs[panel] && !S.over) {
+  if (!wheelVisible() && !hit(buttons) && !info && hover && !dialogs[panel] && !S.over) {
     let p = hover
     info = caches.includes(p)
       ? 'Supply cache'
@@ -749,7 +823,8 @@ function drawUI() {
     c.font = '15px Nunito'
     let w = c.measureText(info).width + 27,
       x = clamp(mouse.x, 15 + w / 2, W - w / 2 - 10),
-      y = mouse.y < 90 ? mouse.y + 50 : mouse.y - 37
+      y = wheelVisible() ? (mouse.y > H / 2 ? 38 : H - 38) : mouse.y < 90 ? mouse.y + 57 : mouse.y - 37
+    if (wheelVisible()) x = W / 2
     rect(x - w / 2, y - 16, w, 32, 12, ink)
     label(info, x, y + 1, 15)
   }
@@ -762,8 +837,10 @@ function drawUI() {
         : 'default'
 }
 function hit(list) {
-  return list.findLast(
-    (b) => mouse.x >= b.x && mouse.y >= b.y && mouse.x <= b.x + b.w && mouse.y <= b.y + b.h,
+  return list.findLast((b) =>
+    b.r != null
+      ? hypot(mouse.x - b.x, mouse.y - b.y) <= b.r
+      : mouse.x >= b.x && mouse.y >= b.y && mouse.x <= b.x + b.w && mouse.y <= b.y + b.h,
   )
 }
 function click(right) {
@@ -781,8 +858,8 @@ function click(right) {
   let p = hit(targets)?.p,
     u = selected?.age != null ? selected : null,
     q = world(mouse)
-  if (right && place >= 0) {
-    place = -1
+  if (right && (place >= 0 || panel === 'move')) {
+    back()
     return
   }
   if (u && (right || panel === 'move')) {
@@ -800,7 +877,7 @@ function click(right) {
   tone(470)
   if (p.age != null) {
     selected = p
-    panel = ''
+    panel = !p.job || ['guard', 'move'].includes(p.job.type) ? 'petal' : ''
     return
   }
   if (p.kind != null) {
@@ -867,11 +944,11 @@ onkeydown = (e) => {
   keys[e.code] = true
   if (e.code === 'Tab') {
     e.preventDefault()
-    let a = idle()
-    if (a.length) follow(a[unitIndex++ % a.length])
+    nextIdle()
   }
   if (e.repeat) return
-  if (e.code === 'Escape') close()
+  if (e.code === 'Escape') back()
+  if (e.code === 'KeyM' && !dialogs[panel]) mapOpen = !mapOpen
   if (e.code === 'Space') speed = speed ? 0 : 1
   if (e.code === 'KeyH') homeView()
   if (e.code === 'KeyJ') toggle('journal')
@@ -922,6 +999,7 @@ function loop(t) {
   }
   hover = hit(targets)?.p
   if (hover && !visible(hover)) hover = null
+  if (hit(buttons)) hover = null
   scene()
   if (place >= 0) {
     c.globalAlpha = 0.56
@@ -939,10 +1017,10 @@ function boot() {
     rect(0, 0, W, H, 0, ink)
     let x = W / 2,
       y = H / 2
-    if (art.unit0.naturalWidth) portrait(x, y - 82, 52, 0)
-    label('Wild Origins', x, y + 12, 43, cream)
-    if (failed) label('Could not load the artwork. Reload to try again.', x, y + 72, 17, gold)
-    else bar(x, y + 66, 245, count / loading.length, gold, 9)
+    if (art.unit0.naturalWidth) sprite('unit0', x, y - 32, 150)
+    label('Wild Origins', x, y + 12, 43, white)
+    if (failed) label('Could not load the artwork. Reload to try again.', x, y + 72, 17, lime)
+    else bar(x, y + 66, 245, count / loading.length, lime, 9)
   }
   progress()
   Promise.all([

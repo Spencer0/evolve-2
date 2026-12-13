@@ -6,7 +6,7 @@ Wild Origins is a single-player, real-time strategy game for desktop browsers. L
 
 ## First day
 
-Click a Dawnling, then a berry bush, tree or stone deposit. Another worker can start a research hub from **Build** while the first one gathers. Place new buildings on clear land. Food belongs to the local camp. A lodge expands housing, and you can raise new members at a camp. Keep enough people at home to defend it.
+Click a Dawnling to open its radial menu. Pick **Gather** and a resource, or click a berry bush, tree or stone deposit directly. If the menu covers your target, click its center to fold it away while keeping the worker selected. Another worker can start a research hub from **Build** while the first one gathers. Place new buildings on clear land. Food belongs to the local camp. A lodge expands housing, and you can raise new members at a camp. Keep enough people at home to defend it.
 
 Open **Skills** to use the current generation’s special ability. Visit completed buildings to assign idle workers. A worker who swims can catch extra food if you time the catch. Watch for treasure and wild animals while exploring.
 
@@ -20,9 +20,10 @@ At the research hub, each discovery opens a new possibility. Study a whole row t
 | Right click | Move a selected, available worker or cancel building placement |
 | Drag, arrow keys or WASD | Pan the world. Hold Shift with the keys for fast travel |
 | Wheel | Zoom toward the pointer |
+| M or map icon | Show or hide the minimap |
 | Minimap | Jump to a location. The small scale button toggles regional and world views |
 | H / Tab | Return home / cycle through idle members |
-| J / Esc | Open the journal / close the current selection |
+| J / Esc | Open the journal / go back a level or deselect |
 | Space | Pause or resume. The speed control cycles through 1×, 2× and 4× |
 
 The game saves automatically in local browser storage. Settings includes manual save and a confirmed restart. Progress stays on this browser and site. The simulation stops when you close the page.

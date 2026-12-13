@@ -331,12 +331,21 @@ function workerMenu() {
     circleButton(W / 2 + 117, H - 54, 17, 'close', 'Cancel   ·   Esc', back)
     return
   }
-  if (j && !['guard', 'move'].includes(j.type)) {
+  const stopGathering = () => {
+    u.job = null
+    panel = ''
+    tracking = null
+  }
+  if (!canRedirect(j) || (gathering(j) && !wheelVisible())) {
     add(
       u.name + '  ·  ' + jobName(u),
       '',
       () => follow(u),
-      u.walk || !j.duration ? 'Traveling' : Math.ceil(j.duration - j.time) + 's',
+      j.retryAt != null
+        ? 'Waiting for regrowth'
+        : u.walk || !j.duration
+          ? 'Traveling'
+          : Math.ceil(j.duration - j.time) + 's',
       true,
       'Follow ' + u.name,
     )
@@ -358,6 +367,7 @@ function workerMenu() {
         'Catch a fish when it bites',
       )
     }
+    if (gathering(j)) add('Stop gathering', 'close', stopGathering)
     if (j.type === 'hunt') add('Retreat', 'move', () => (u.job = null))
     let left = W / 2 - items.length * 91
     items.forEach(([title, , fn, sub, enabled, desc], i) =>
@@ -387,6 +397,7 @@ function workerMenu() {
       ['gem', rare[S.age], 'gem'],
     ])
       if (available(v)) add(t, k, () => autoGather(u, v))
+    if (gathering(j)) add('Stop', 'close', stopGathering)
     if (available('hunt'))
       add('Hunt', 'unit10', () => {
         let m = nearest([...S.mobs.filter(visible), ...dens.filter((d, i) => S.sleepers[i] && visible(d))], u)
@@ -412,7 +423,7 @@ function workerMenu() {
         : 'Current generation only',
     )
   } else {
-    add('Gather', 'berry0', () => (panel = 'gather'))
+    add('Gather', 'berry0', () => (panel = 'gather'), gathering(j) ? jobName(u) : '')
     add('Build', 'house0', () => (panel = 'build'))
     add('Skills', 'gem', () => (panel = 'work'))
     add(j?.type === 'guard' ? 'Stand down' : 'Guard', 'guard', () => {
@@ -916,7 +927,7 @@ function click(right) {
   tone(470)
   if (p.age != null) {
     selected = p
-    panel = !p.job || ['guard', 'move'].includes(p.job.type) ? 'petal' : ''
+    panel = canRedirect(p.job) ? 'petal' : ''
     return
   }
   if (p.kind != null) {

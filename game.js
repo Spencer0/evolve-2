@@ -385,12 +385,14 @@ function spend(h, food = 0, wood = 0, stone = 0, crystal = 0) {
   S.rare -= crystal
   return true
 }
+const gathering = (j) => j?.node != null || j?.retryAt != null
+const canRedirect = (j) => !j || gathering(j) || ['guard', 'move'].includes(j.type)
 function work(u, type, p, seconds, extra = {}, cost = []) {
   if (!u) {
     notify('No idle workers')
     return
   }
-  if (u.job && !['guard', 'move'].includes(u.job.type)) {
+  if (!canRedirect(u.job)) {
     notify(u.name + ' is busy')
     return
   }
@@ -403,32 +405,41 @@ function work(u, type, p, seconds, extra = {}, cost = []) {
   bubble = null
   tone()
 }
+const harvestTypes = { palm: 'wood', tree: 'wood', berry: 'fruit', rock: 'stone', gem: 'gem' }
 function gather(u, p) {
   if (!p || S.taken[p.id]) return notify('Explore to find more')
   if (!canGather(u, p.type)) return
   if (S.people.some((w) => w.job?.node === p.id)) return notify('Already being gathered')
-  work(
-    u,
-    { palm: 'wood', tree: 'wood', berry: 'fruit', rock: 'stone', gem: 'gem' }[p.type],
-    p,
-    p.type === 'berry' ? 4 : 7,
-    { node: p.id },
-  )
+  work(u, harvestTypes[p.type], p, p.type === 'berry' ? 4 : 7, { node: p.id, origin: p.id })
+}
+
+function nextResource(u, type, origin) {
+  const reserved = new Set(S.people.map((w) => w.job?.node))
+  let closest = null,
+    best = Infinity
+  for (const p of resources) {
+    if (harvestTypes[p.type] !== type || S.taken[p.id] || reserved.has(p.id) || !visible(p)) continue
+    if (origin && distance2(origin, p) > 360 ** 2) continue
+    const d = distance2(u, p)
+    if (d < best) {
+      best = d
+      closest = p
+    }
+  }
+  return closest
 }
 function autoGather(u, t) {
-  gather(
-    u,
-    nearest(
-      resources.filter(
-        (p) =>
-          (p.type === t || (t === 'tree' && p.type === 'palm')) &&
-          visible(p) &&
-          !S.taken[p.id] &&
-          !S.people.some((w) => w.job?.node === p.id),
-      ),
-      u,
-    ),
-  )
+  gather(u, nextResource(u, harvestTypes[t]))
+}
+
+// Keep the original patch fixed so a chain of nearby trees can't lead across the map.
+// Automatic orders must not change the player's selection or close another menu.
+function continueGathering(u, j) {
+  const origin = j.origin ?? j.node
+  const p = nextResource(u, j.type, resources[origin])
+  u.job = p
+    ? { type: j.type, origin, node: p.id, x: p.x, y: p.y, time: 0, duration: j.type === 'fruit' ? 4 : 7 }
+    : { type: j.type, origin, retryAt: S.time + 2 }
 }
 function construct(u, x, y, k) {
   if (
@@ -623,6 +634,7 @@ function finish(u, j) {
       tone(240, 2, 1500)
       break
   }
+  if (j.node != null) continueGathering(u, j)
 }
 function portName(n) {
   return (
@@ -817,6 +829,10 @@ function tick(dt) {
           u.x += cos(a) * dt * 19
           u.y += sin(a) * dt * 19
         }
+      continue
+    }
+    if (j.retryAt != null) {
+      if (S.time >= j.retryAt) continueGathering(u, j)
       continue
     }
     if (j.type === 'escort') {

@@ -1,232 +1,418 @@
 'use strict'
-let W,H,scale,clock=0,targets=[],buttons=[],hover=null,mouse={x:-9999,y:-9999}
-const camera={x:0,y:0,z:1}
-const cream='#fff5d9',gold='#ffcc68',ink='#122f34',mint='#7bf2c4'
-function resize(){
- scale=clamp(min(innerWidth/1320,innerHeight/780),.62,1.5)
- let ratio=min(2,devicePixelRatio)
- canvas.width=round(innerWidth*ratio);canvas.height=round(innerHeight*ratio)
- W=innerWidth/scale;H=innerHeight/scale
- c.setTransform(canvas.width/W,0,0,canvas.height/H,0,0)
+let W,
+  H,
+  scale,
+  clock = 0,
+  targets = [],
+  buttons = [],
+  hover = null,
+  mouse = { x: -9999, y: -9999 }
+const camera = { x: 0, y: 0, z: 1 }
+const cream = '#fff5d9',
+  gold = '#ffcc68',
+  ink = '#122f34',
+  mint = '#7bf2c4'
+function resize() {
+  scale = clamp(min(innerWidth / 1320, innerHeight / 780), 0.62, 1.5)
+  let ratio = min(2, devicePixelRatio)
+  canvas.width = round(innerWidth * ratio)
+  canvas.height = round(innerHeight * ratio)
+  W = innerWidth / scale
+  H = innerHeight / scale
+  c.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
 }
-resize();onresize=resize
-const screen=p=>({x:(p.x-camera.x)*camera.z+W/2,y:(p.y-camera.y)*camera.z+H/2})
-const world=p=>({x:(p.x-W/2)/camera.z+camera.x,y:(p.y-H/2)/camera.z+camera.y})
-function poly(points,fill,stroke,width=2){
- c.beginPath()
- for(let i=0;i<points.length;i+=2)c.lineTo(points[i],points[i+1])
- if(fill){c.fillStyle=fill;c.fill()}
- if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.stroke()}
-}
-function oval(x,y,w,h,color,stroke,lw=1){
- c.beginPath();c.ellipse(x,y,w,h,0,0,TAU)
- if(color){c.fillStyle=color;c.fill()}
- if(stroke){c.lineWidth=lw;c.strokeStyle=stroke;c.stroke()}
-}
-function rect(x,y,w,h,r,color,border,lw=1){
- c.beginPath();c.roundRect(x,y,w,h,r)
- if(color){c.fillStyle=color;c.fill()}
- if(border){c.lineWidth=lw;c.strokeStyle=border;c.stroke()}
-}
-function label(str,x,y,size=17,color=cream,align='center',limit=999){
- c.font=size+'px Nunito, sans-serif';c.textAlign=align;c.textBaseline='middle'
- c.fillStyle=color;c.fillText(str,x,y,limit)
-}
-function sprite(k,x,y,w,h=w){c.drawImage(art[k],x-w*.5,y-h*.75,w,h)}
-function shadow(x,y,w,h){
- c.save();c.translate(x,y);c.scale(w,h)
- let g=c.createRadialGradient(0,0,.05,0,0,1)
- g.addColorStop(0,'#15282299');g.addColorStop(.68,'#122f303e');g.addColorStop(1,'#1c3d3000')
- oval(0,0,1,1,g);c.restore()
-}
-function glow(x,y,r,col){
- let g=c.createRadialGradient(x,y,1,x,y,r);g.addColorStop(0,col);g.addColorStop(1,'#ffda5600')
- oval(x,y,r,r,g)
-}
-function ring(x,y,r,color,start=-PI/2,end=1.5*PI,w=3){
- c.beginPath();c.arc(x,y,r,start,end);c.lineWidth=w;c.strokeStyle=color;c.stroke()
-}
-function mark(p,w,h,off=0){
- let a=screen(p),z=camera.z
- targets.push({p,x:a.x-w*z/2,y:a.y-(h+off)*z,w:w*z,h:(h+13)*z})
-}
-function bar(x,y,w,f,col,h=6){
- rect(x-w/2,y,w,h,h/2,'#112632cc')
- rect(x-w/2+1,y+1,(w-2)*clamp(f,0,1),h-2,h/2,col)
-}
-function fire(x,y){
- sprite('fire',x,y,80)
- glow(x,y-19,64+sin(clock*6)*4,'#ff9622aa')
- for(let i=0;i<9;i++){
-  let t=clock*6+i*17
-  let dx=x+sin(i*2.6)*9,dy=y-5-sin(t)*3-i
-  let h=22+sin(t*.61)*10
-  let col=i<5?'#ff6512':i<8?'#ffca18':'#ffffae'
-  oval(dx,dy,9,10,col)
-  poly([dx-8,dy-4,dx+sin(t)*7,dy-h,dx+8,dy-4],col)
- }
- for(let i=0;i<7;i++){
-  let t=(clock*.74+i*.31)%1
-  oval(x+sin(t*12+i)*11+t*14,y-17-t*58,2*(1-t),3*(1-t),gold)
- }
-}
-function drawPerson(p,mob=false){
- let {x,y,job:j}=p,water=land(x,y)<0
- let k=mob?10+(p.level%2):p.age,sz=mob?101+min(50,p.level*6):83+min(17,p.age*4)
- let boat=j&&['sail','return'].includes(j.type)&&p.walk
- let t=clock*(p.walk?13:j?8:3)+p.id,hit=(p.strike||0)*8
- if(!mob&&(p===selected||hover===p)){
-  oval(x,y,35,16,'#ffff802a',p===selected?'#fffbb0':'#fff',3)
-  oval(x,y,39,19,null,'#27562f77',1)
- }
- if(water&&!stellar(x,y))oval(x,y,30+sin(t)*4,10,null,'#cdffffce',2)
- if(boat){
-  if(S.age<7){
-   oval(x,y,46,19,'#673520','#e7a04c',4)
-   poly([x-29,y-13,x-29,y-82],null,ink,4)
-   poly([x-28,y-80,x+21,y-41,x-28,y-36],cream)
-  }else{
-   glow(x,y,64,'#65faff');sprite('ship',x,y+24,148)
+resize()
+onresize = resize
+const screen = (p) => ({ x: (p.x - camera.x) * camera.z + W / 2, y: (p.y - camera.y) * camera.z + H / 2 })
+const world = (p) => ({ x: (p.x - W / 2) / camera.z + camera.x, y: (p.y - H / 2) / camera.z + camera.y })
+function poly(points, fill, stroke, width = 2) {
+  c.beginPath()
+  for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1])
+  if (fill) {
+    c.fillStyle = fill
+    c.fill()
   }
- }
- c.save()
- c.translate(x+(p.flip?-1:1)*sin(hit)*15,y-(p.walk?abs(sin(t))*9:0))
- if(water&&!boat&&!stellar(x,y)){c.beginPath();c.rect(-80,-150,160,152);c.clip();c.translate(0,17)}
- c.scale(p.flip?-1:1,1)
- c.rotate(sin(t)*(p.walk?.14:j?.12:.025)+sin(hit)*.41)
- if(flash&&p===focus)c.scale(1+.36*sin(flash*PI/4),1+.36*sin(flash*PI/4))
- sprite('unit'+k,0,0,sz,sz*(1+sin(t)*.034))
- if(mob&&p.level>=5){
-  rect(-27,-sz*.52,54,11,5,ink,'#5181a4',2)
-  rect(-20,-sz*.49,40,4,2,p.level>7?'#87fffa':'#ff4d4d')
- }
- if(p.hero)poly([-16,-sz*.64,-21,-sz*.81,-8,-sz*.74,0,-sz*.88,9,-sz*.74,19,-sz*.81,14,-sz*.64,-16,-sz*.64],gold,'#aa5819')
- if(p.gear||j?.type==='guard'){
-  oval(19,-16,11,13,'#128d8b',gold,3);oval(19,-16,4,4,gold)
- }
- if(j&&!p.walk&&j.duration){
-  let dx=18+sin(t)*9,dy=-27-cos(t)*12
-  if(['build','wood','stone','gem'].includes(j.type)){
-   poly([13,-13,dx,dy-6],null,'#673821',5);rect(dx-10,dy-10,19,11,3,'#9ba7b4',ink)
-  }else if(j.type==='fruit')sprite('berry0',dx,dy,24)
-  else if(j.type==='research')sprite('gem',dx,dy,33)
-  else glow(dx,dy,19,'#fffec9')
- }
- c.restore()
- mark(p,sz*.68,sz*.69)
- let top=y-sz*.74
- if(j?.duration)bar(x,top,50,j.time/j.duration,gold)
- if(p.hp<(mob?p.max:100)||mob)bar(x,top-9,50,p.hp/(mob?p.max:100),mob?'#ff6556':'#82ef83')
- if(!mob&&p===selected)poly([x-7,top-27,x,top-18,x+7,top-27],gold)
+  if (stroke) {
+    c.strokeStyle = stroke
+    c.lineWidth = width
+    c.stroke()
+  }
 }
-const fogCanvas=surface(108,90),fc=fogCanvas.getContext('2d')
-function scene(){
- targets=[]
- let z=camera.z,x0=camera.x-W/2/z,y0=camera.y-H/2/z,x1=x0+W/z,y1=y0+H/z
- c.save();c.scale(z,z);c.translate(-x0,-y0)
- for(let j=floor(y0/512);j<=floor(y1/512);j++)for(let i=floor(x0/512);i<=floor(x1/512);i++)
-  c.drawImage(terrain(i,j),i*512,j*512,512.5,512.5)
- let shown=p=>p.x>x0-190&&p.x<x1+190&&p.y>y0-90&&p.y<y1+290
- for(let i=0;i<500;i++){
-  let x=floor(x0/500)*500+(i*789.31)%3500,y=floor(y0/500)*500+(i*341.71)%2400
-  if(x<x0||y<y0||x>x1||y>y1||land(x,y)>0)continue
-  let f=sin(i+clock*2)
-  if(stellar(x,y)&&f>0){oval(x,y,3*f,3*f,cream);continue}
-  if(f>0){
-   oval(x,y,12*f,1.5,'#ffffffba');oval(x,y,1.35,6*f,'#fff')
+function oval(x, y, w, h, color, stroke, lw = 1) {
+  c.beginPath()
+  c.ellipse(x, y, w, h, 0, 0, TAU)
+  if (color) {
+    c.fillStyle = color
+    c.fill()
   }
- }
- let list=[]
- for(let p of decor)if(shown(p))list.push(p)
- for(let p of resources)if(shown(p)&&!S.taken[p.id]){
-  let w=({tree:282,palm:285,berry:112,rock:131,gem:108})[p.type]*p.size
-  if(p.type==='tree'||p.type==='palm'){
-   oval(p.x+37,p.y+2,w*.34,w*.147,'#13513833')
-   shadow(p.x+23,p.y,w*.41,w*.18)
+  if (stroke) {
+    c.lineWidth = lw
+    c.strokeStyle = stroke
+    c.stroke()
   }
-  shadow(p.x,p.y,w*.39,w*.135)
-  list.push({...p,w,source:p})
- }
- for(let [i,p] of caches.entries())if(!S.found[i]&&shown(p)){
-  shadow(p.x,p.y,42,15);sprite('cache',p.x,p.y,75);glow(p.x,p.y-28,29,'#ffff9477');mark(p,60,42)
- }
- for(let p of ports)if(shown(p)){
-  let n=ports.indexOf(p),ok=S.ports[n]
-  sprite(p.a>=7?'base2':'house5',p.x,p.y,185)
-  oval(p.x,p.y-120,23,23,ink,ok?mint:gold,2)
-  label(ok?'✓':p.i+1,p.x,p.y-119,22,ok?mint:gold)
-  mark(p,100,135)
- }
- for(let h of S.houses)if(shown(h)){
-  shadow(h.x,h.y,116,47);list.push(h)
-  if(h.kind===0&&h.done)list.push({flame:true,x:h.x+65,y:h.y+68})
- }
- for(let p of [...S.people,...S.mobs])if(shown(p)){
-  shadow(p.x,p.y,34,13);list.push(p)
- }
- list.sort((a,b)=>(a.y+(a.hp?128:0))-(b.y+(b.hp?128:0)))
- for(let p of list){
-  let {x,y,w}=p
-  if(p.flame)fire(x,y)
-  else if(p.kind!=null){
-   let f=p.done?1:.13+p.progress*.87
-   if(selected===p||hover===p)oval(x,y,90,42,null,'#fffabb',3)
-   let d=[285,232,221,240,191,216,202,205,171][p.kind]
-   let skin=p.kind===0&&S.age>=5?'base'+min(2,S.age-5):p.kind===5&&S.age>=7?'base2':'house'+p.kind
-   sprite(skin,x,y,d,d*f)
-   if(!p.done)bar(x,y-25,74,p.progress,gold)
-   if(p.target&&p.cd>1.4)poly([x,y-90,p.target.x,p.target.y-22],null,gold,3)
-   mark(p,d*.59,d*.61)
-  }else if(p.hp!=null)drawPerson(p,p.level!=null)
-  else if(w){
-   let u=S.people.find(u=>u.job?.node===p.id&&!u.walk)
-   c.save();c.translate(x,y)
-   if(u)c.rotate(sin(clock*12)*.046+(p.type==='tree'||p.type==='palm'?max(0,u.job.time/u.job.duration-.8)*6:0))
-   else c.rotate(sin(clock*1.6+x)*.019)
-   if(hover===p.source)oval(0,0,w*.38,w*.14,null,'#ffffc1',3)
-   sprite(p.key,0,0,w);c.restore();mark(p.source,w*.63,w*.6)
-  }else sprite(p.key,x,y,p.size)
- }
- if(camps().length>1&&(S.skills[5][10]||S.skills[6][10])){
-  for(let h of camps().slice(1)){
-   let a=camps()[0],t=.5+.5*cos(S.time*.25),x=a.x*t+h.x*(1-t),y=a.y*t+h.y*(1-t)
-   poly([a.x,a.y,h.x,h.y],null,'#7a532b88',10)
-   c.setLineDash([8,5]);poly([a.x,a.y,h.x,h.y],null,cream,2);c.setLineDash([])
-   sprite(S.skills[6][10]?'truck':'train',x,y,116)
+}
+function rect(x, y, w, h, r, color, border, lw = 1) {
+  c.beginPath()
+  c.roundRect(x, y, w, h, r)
+  if (color) {
+    c.fillStyle = color
+    c.fill()
   }
- }
- for(let p of particles)rect(p.x,p.y,6*p.t+1,7*p.t+1,2,p.color)
- for(let i=0;i<32;i++){
-  let x=sin(i*65)*697+sin(clock*.9+i)*39,y=cos(i*55)*388+sin(clock*1.2+i)*21
-  if(i%4===0){
-   for(let d of [-1,1])oval(x+d*3,y+d*2,abs(sin(clock*9+i))*6,4,i%3?'#fff1a0':'#4febff','#70433577')
-  }else oval(x,y,2,2,'#fff8b58a')
- }
- fc.fillStyle='#132f3e';fc.fillRect(0,0,108,90)
- for(let k in S.fog){let i=round(k/200);fc.clearRect(i+54,k-i*200+45,1,1)}
- c.drawImage(fogCanvas,-5450,-4550,10800,9000)
- c.restore()
- for(let p of ports.slice(5*S.age,5*S.age+5))if(!visible(p)&&shown(p)){
-  let pt=screen(p)
-  ring(pt.x,pt.y,26+sin(clock*3)*3,gold)
-  glyph(p.a<7?'house5':'base2',pt.x,pt.y,52)
-  label(portName(ports.indexOf(p)),pt.x,pt.y+49,18)
- }
- if(S.time<S.rain)for(let i=0;i<380;i++){
-  let x=(i*73.13+clock*93)%W,y=(i*117.3+clock*675)%H
-  poly([x,y,x+2,y+16],null,'#e5ffff7a',1.5)
- }
- let shade=c.createRadialGradient(W/2,H*.46,H*.27,W/2,H*.5,max(W*.6,H*.7))
- shade.addColorStop(0,'#ffffaf00');shade.addColorStop(1,'#07413c59')
- rect(0,0,W,H,0,shade)
- let night=max(0,-cos(S.time/120*TAU))
- if(night)rect(0,0,W,H,0,'rgba(25,25,91,'+night*.31+')')
- if(bubble&&!panel&&!flash&&S.people.includes(bubble.w)){
-  let p=screen(bubble.w),x=p.x,y=p.y-92*z
-  c.font='16px Nunito';let w=c.measureText(bubble.text).width+32
-  rect(x-w/2,y-23,w,40,18,'#50381d44')
-  rect(x-w/2,y-26,w,40,18,cream,'#7d552e66',1.5)
-  poly([x-8,y+12,x+1,y+24,x+8,y+12],cream)
-  label(bubble.text,x,y-5,16,ink)
- }
+  if (border) {
+    c.lineWidth = lw
+    c.strokeStyle = border
+    c.stroke()
+  }
+}
+function label(str, x, y, size = 17, color = cream, align = 'center', limit = 999) {
+  c.font = size + 'px Nunito, sans-serif'
+  c.textAlign = align
+  c.textBaseline = 'middle'
+  c.fillStyle = color
+  c.fillText(str, x, y, limit)
+}
+function sprite(k, x, y, w, h = w) {
+  c.drawImage(art[k], x - w * 0.5, y - h * 0.75, w, h)
+}
+const colorVariants = new Map()
+function variant(k, tint) {
+  const key = k + ':' + tint
+  if (!colorVariants.has(key)) {
+    let src = art[k],
+      g = surface(src.width),
+      ctx = g.getContext('2d')
+    ctx.filter = 'hue-rotate(' + tint + 'deg)'
+    ctx.drawImage(src, 0, 0)
+    art[key] = g
+    colorVariants.set(key, true)
+  }
+  return key
+}
+function shadow(x, y, w, h) {
+  c.save()
+  c.translate(x, y)
+  c.scale(w, h)
+  let g = c.createRadialGradient(0, 0, 0.05, 0, 0, 1)
+  g.addColorStop(0, '#15282299')
+  g.addColorStop(0.68, '#122f303e')
+  g.addColorStop(1, '#1c3d3000')
+  oval(0, 0, 1, 1, g)
+  c.restore()
+}
+function glow(x, y, r, col) {
+  let g = c.createRadialGradient(x, y, 1, x, y, r)
+  g.addColorStop(0, col)
+  g.addColorStop(1, '#ffda5600')
+  oval(x, y, r, r, g)
+}
+function ring(x, y, r, color, start = -PI / 2, end = 1.5 * PI, w = 3) {
+  c.beginPath()
+  c.arc(x, y, r, start, end)
+  c.lineWidth = w
+  c.strokeStyle = color
+  c.stroke()
+}
+function mark(p, w, h, off = 0) {
+  let a = screen(p),
+    z = camera.z
+  targets.push({ p, x: a.x - (w * z) / 2, y: a.y - (h + off) * z, w: w * z, h: (h + 13) * z })
+}
+function bar(x, y, w, f, col, h = 6) {
+  rect(x - w / 2, y, w, h, h / 2, '#112632cc')
+  rect(x - w / 2 + 1, y + 1, (w - 2) * clamp(f, 0, 1), h - 2, h / 2, col)
+}
+function fire(x, y) {
+  sprite('fire', x, y, 80)
+  glow(x, y - 19, 64 + sin(clock * 6) * 4, '#ff9622aa')
+  for (let i = 0; i < 9; i++) {
+    let t = clock * 6 + i * 17
+    let dx = x + sin(i * 2.6) * 9,
+      dy = y - 5 - sin(t) * 3 - i
+    let h = 22 + sin(t * 0.61) * 10
+    let col = i < 5 ? '#ff6512' : i < 8 ? '#ffca18' : '#ffffae'
+    oval(dx, dy, 9, 10, col)
+    poly([dx - 8, dy - 4, dx + sin(t) * 7, dy - h, dx + 8, dy - 4], col)
+  }
+  for (let i = 0; i < 7; i++) {
+    let t = (clock * 0.74 + i * 0.31) % 1
+    oval(x + sin(t * 12 + i) * 11 + t * 14, y - 17 - t * 58, 2 * (1 - t), 3 * (1 - t), gold)
+  }
+}
+function drawPerson(p, mob = false) {
+  let { x, y, job: j } = p,
+    water = land(x, y) < 0
+  let k = mob ? 10 + (p.level % 2) : p.age,
+    sz = mob ? 101 + min(50, p.level * 6) : 83 + min(17, p.age * 4)
+  let boat = j && ['sail', 'return', 'escort'].includes(j.type) && p.walk
+  let t = clock * (p.walk ? 13 : j ? 8 : 3) + p.id,
+    hit = (p.strike || 0) * 8
+  if (!mob && (p === selected || hover === p)) {
+    oval(x, y, 35, 16, '#ffff802a', p === selected ? '#fffbb0' : '#fff', 3)
+    oval(x, y, 39, 19, null, '#27562f77', 1)
+  }
+  if (water && !stellar(x, y)) oval(x, y, 30 + sin(t) * 4, 10, null, '#cdffffce', 2)
+  if (boat && j.type !== 'escort') {
+    if (S.age < 7) {
+      oval(x, y, 46, 19, '#673520', '#e7a04c', 4)
+      poly([x - 29, y - 13, x - 29, y - 82], null, ink, 4)
+      poly([x - 28, y - 80, x + 21, y - 41, x - 28, y - 36], cream)
+    } else {
+      glow(x, y, 64, '#65faff')
+      sprite('ship', x, y + 24, 148)
+    }
+  }
+  c.save()
+  c.translate(x + (p.flip ? -1 : 1) * sin(hit) * 15, y - (p.walk ? abs(sin(t)) * 9 : 0))
+  if (water && !boat && !stellar(x, y)) {
+    c.beginPath()
+    c.rect(-80, -150, 160, 152)
+    c.clip()
+    c.translate(0, 17)
+  }
+  c.scale(p.flip ? -1 : 1, 1)
+  c.rotate(sin(t) * (p.walk ? 0.14 : j ? 0.12 : 0.025) + sin(hit) * 0.41)
+  if (flash && p === focus) c.scale(1 + 0.36 * sin((flash * PI) / 4), 1 + 0.36 * sin((flash * PI) / 4))
+  if (j?.type === 'gift' && j.time > 0) {
+    for (let i = 0; i < 5; i++) {
+      let a = t * 0.38 + (i * TAU) / 5
+      sprite(
+        ['rock1', 'berry0', 'rock0', 'fern3', 'wood', 'fire', 'gem', 'ship', 'gem', 'fern2'][k],
+        cos(a) * 45,
+        -34 + sin(a) * 19,
+        25,
+      )
+    }
+  }
+  sprite(
+    mob
+      ? variant('unit' + k, [0, 18, -14, 6, 30, 155, 175, 202, 240, 275, 304][min(10, p.level)])
+      : 'unit' + k,
+    0,
+    0,
+    sz,
+    sz * (1 + sin(t) * 0.034),
+  )
+  if (mob && p.level >= 5) {
+    rect(-27, -sz * 0.52, 54, 11, 5, ink, '#5181a4', 2)
+    rect(-20, -sz * 0.49, 40, 4, 2, p.level > 7 ? '#87fffa' : '#ff4d4d')
+  }
+  if (p.hero)
+    poly(
+      [
+        -16,
+        -sz * 0.64,
+        -21,
+        -sz * 0.81,
+        -8,
+        -sz * 0.74,
+        0,
+        -sz * 0.88,
+        9,
+        -sz * 0.74,
+        19,
+        -sz * 0.81,
+        14,
+        -sz * 0.64,
+        -16,
+        -sz * 0.64,
+      ],
+      gold,
+      '#aa5819',
+    )
+  if (p.gear || j?.type === 'guard') {
+    oval(19, -16, 11, 13, '#128d8b', gold, 3)
+    oval(19, -16, 4, 4, gold)
+  }
+  if (j && !p.walk && j.duration) {
+    let dx = 18 + sin(t) * 9,
+      dy = -27 - cos(t) * 12
+    if (['build', 'wood', 'stone', 'gem'].includes(j.type)) {
+      poly([13, -13, dx, dy - 6], null, '#673821', 5)
+      rect(dx - 10, dy - 10, 19, 11, 3, '#9ba7b4', ink)
+    } else if (j.type === 'swim') {
+      poly([14, -13, 32, -47], null, '#673821', 3)
+      poly([32, -47, 46, sin(t) * 4], null, cream, 1)
+      oval(46, sin(t) * 4, 5, 5, '#ff4234')
+    } else if (j.type === 'fruit') sprite('berry0', dx, dy, 24)
+    else if (j.type === 'art') {
+      for (let i = 0; i < 5; i++)
+        oval(dx + sin(t + i * 4) * 13, dy - i * 6, 5, 5, ['#54d9ed', '#ff6660', '#fff449', mint, cream][i])
+    } else if (j.type === 'farm') sprite('fern1', dx, dy, 39)
+    else if (j.type === 'cook') sprite('fire', dx, dy, 40)
+    else if (j.type === 'train' || j.type === 'equip') glyph('guard', dx, dy, 30)
+    else if (j.type === 'research') sprite('gem', dx, dy, 33)
+    else glow(dx, dy, 19, '#fffec9')
+  }
+  c.restore()
+  mark(p, sz * 0.68, sz * 0.69)
+  let top = y - sz * 0.74
+  if (j?.duration) bar(x, top, 50, j.time / j.duration, gold)
+  if (p.hp < (mob ? p.max : 100) || mob)
+    bar(x, top - 9, 50, p.hp / (mob ? p.max : 100), mob ? '#ff6556' : '#82ef83')
+  if (!mob && p === selected) poly([x - 7, top - 27, x, top - 18, x + 7, top - 27], gold)
+}
+const fogCanvas = surface(108, 90),
+  fc = fogCanvas.getContext('2d')
+function scene() {
+  targets = []
+  let z = camera.z,
+    x0 = camera.x - W / 2 / z,
+    y0 = camera.y - H / 2 / z,
+    x1 = x0 + W / z,
+    y1 = y0 + H / z
+  c.save()
+  c.scale(z, z)
+  c.translate(-x0, -y0)
+  for (let j = floor(y0 / 512); j <= floor(y1 / 512); j++)
+    for (let i = floor(x0 / 512); i <= floor(x1 / 512); i++)
+      c.drawImage(terrain(i, j), i * 512, j * 512, 512.5, 512.5)
+  let shown = (p) => p.x > x0 - 190 && p.x < x1 + 190 && p.y > y0 - 90 && p.y < y1 + 290
+  for (let i = 0; i < 500; i++) {
+    let x = floor(x0 / 500) * 500 + ((i * 789.31) % 3500),
+      y = floor(y0 / 500) * 500 + ((i * 341.71) % 2400)
+    if (x < x0 || y < y0 || x > x1 || y > y1 || land(x, y) > 0) continue
+    let f = sin(i + clock * 2)
+    if (stellar(x, y) && f > 0) {
+      oval(x, y, 3 * f, 3 * f, cream)
+      continue
+    }
+    if (f > 0) {
+      oval(x, y, 12 * f, 1.5, '#ffffffba')
+      oval(x, y, 1.35, 6 * f, '#fff')
+    }
+  }
+  let list = []
+  for (let p of decor) if (shown(p)) list.push(p)
+  for (let p of resources)
+    if (shown(p) && !S.taken[p.id]) {
+      let w = { tree: 282, palm: 285, berry: 112, rock: 131, gem: 108 }[p.type] * p.size
+      if (p.type === 'tree' || p.type === 'palm') {
+        oval(p.x + 37, p.y + 2, w * 0.34, w * 0.147, '#13513833')
+        shadow(p.x + 23, p.y, w * 0.41, w * 0.18)
+      }
+      shadow(p.x, p.y, w * 0.39, w * 0.135)
+      list.push({ ...p, w, source: p })
+    }
+  for (let [i, p] of caches.entries())
+    if (!S.found[i] && shown(p)) {
+      shadow(p.x, p.y, 42, 15)
+      sprite('cache', p.x, p.y, 75)
+      glow(p.x, p.y - 28, 29, '#ffff9477')
+      mark(p, 60, 42)
+    }
+  for (let p of ports)
+    if (shown(p)) {
+      let n = ports.indexOf(p),
+        ok = S.ports[n]
+      sprite(p.a >= 7 ? 'base2' : 'house5', p.x, p.y, 185)
+      oval(p.x, p.y - 120, 23, 23, ink, ok ? mint : gold, 2)
+      label(ok ? '✓' : p.i + 1, p.x, p.y - 119, 22, ok ? mint : gold)
+      mark(p, 100, 135)
+    }
+  for (let h of S.houses)
+    if (shown(h)) {
+      shadow(h.x, h.y, 116, 47)
+      list.push(h)
+      if (h.kind === 0 && h.done) list.push({ flame: true, x: h.x + 65, y: h.y + 68 })
+    }
+  for (let p of [...S.people, ...S.mobs])
+    if (shown(p)) {
+      shadow(p.x, p.y, 34, 13)
+      list.push(p)
+    }
+  list.sort((a, b) => a.y + (a.hp ? 128 : 0) - (b.y + (b.hp ? 128 : 0)))
+  for (let p of list) {
+    let { x, y, w } = p
+    if (p.flame) fire(x, y)
+    else if (p.kind != null) {
+      let f = p.done ? 1 : 0.13 + p.progress * 0.87
+      if (selected === p || hover === p) oval(x, y, 90, 42, null, '#fffabb', 3)
+      let d = [285, 232, 221, 240, 191, 216, 202, 205, 171][p.kind]
+      let skin =
+        p.kind === 0 && S.age >= 5
+          ? 'base' + min(2, S.age - 5)
+          : p.kind === 5 && S.age >= 7
+            ? 'base2'
+            : 'house' + p.kind
+      sprite(skin, x, y, d, d * f)
+      if (!p.done) bar(x, y - 25, 74, p.progress, gold)
+      if (p.target && p.cd > 1.4) poly([x, y - 90, p.target.x, p.target.y - 22], null, gold, 3)
+      mark(p, d * 0.59, d * 0.61)
+    } else if (p.hp != null) drawPerson(p, p.level != null)
+    else if (w) {
+      let u = S.people.find((u) => u.job?.node === p.id && !u.walk)
+      c.save()
+      c.translate(x, y)
+      if (u)
+        c.rotate(
+          sin(clock * 12) * 0.046 +
+            (p.type === 'tree' || p.type === 'palm' ? max(0, u.job.time / u.job.duration - 0.8) * 6 : 0),
+        )
+      else c.rotate(sin(clock * 1.6 + x) * 0.019)
+      if (hover === p.source) oval(0, 0, w * 0.38, w * 0.14, null, '#ffffc1', 3)
+      sprite(stellar(x, y) ? variant(p.key, x > 0 ? 127 : 205) : p.key, 0, 0, w)
+      c.restore()
+      mark(p.source, w * 0.63, w * 0.6)
+    } else sprite(p.key, x, y, p.size)
+  }
+  if (camps().length > 1 && (S.skills[5][10] || S.skills[6][10])) {
+    for (let h of camps().slice(1)) {
+      let a = camps()[0],
+        t = 0.5 + 0.5 * cos(S.time * 0.25),
+        x = a.x * t + h.x * (1 - t),
+        y = a.y * t + h.y * (1 - t)
+      poly([a.x, a.y, h.x, h.y], null, '#7a532b88', 10)
+      c.setLineDash([8, 5])
+      poly([a.x, a.y, h.x, h.y], null, cream, 2)
+      c.setLineDash([])
+      sprite(S.skills[6][10] ? 'truck' : 'train', x, y, 116)
+    }
+  }
+  for (let p of particles) rect(p.x, p.y, 6 * p.t + 1, 7 * p.t + 1, 2, p.color)
+  for (let i = 0; i < 32; i++) {
+    let x = sin(i * 65) * 697 + sin(clock * 0.9 + i) * 39,
+      y = cos(i * 55) * 388 + sin(clock * 1.2 + i) * 21
+    if (i % 4 === 0) {
+      for (let d of [-1, 1])
+        oval(x + d * 3, y + d * 2, abs(sin(clock * 9 + i)) * 6, 4, i % 3 ? '#fff1a0' : '#4febff', '#70433577')
+    } else oval(x, y, 2, 2, '#fff8b58a')
+  }
+  fc.fillStyle = '#132f3e'
+  fc.fillRect(0, 0, 108, 90)
+  for (let k in S.fog) {
+    let i = round(k / 200)
+    fc.clearRect(i + 54, k - i * 200 + 45, 1, 1)
+  }
+  c.drawImage(fogCanvas, -5450, -4550, 10800, 9000)
+  c.restore()
+  for (let p of ports.slice(5 * S.age, 5 * S.age + 5))
+    if (!visible(p) && shown(p)) {
+      let pt = screen(p)
+      ring(pt.x, pt.y, 26 + sin(clock * 3) * 3, gold)
+      glyph(p.a < 7 ? 'house5' : 'base2', pt.x, pt.y, 52)
+      label(portName(ports.indexOf(p)), pt.x, pt.y + 49, 18)
+    }
+  if (S.time < S.rain)
+    for (let i = 0; i < 380; i++) {
+      let x = (i * 73.13 + clock * 93) % W,
+        y = (i * 117.3 + clock * 675) % H
+      poly([x, y, x + 2, y + 16], null, '#e5ffff7a', 1.5)
+    }
+  let shade = c.createRadialGradient(W / 2, H * 0.46, H * 0.27, W / 2, H * 0.5, max(W * 0.6, H * 0.7))
+  shade.addColorStop(0, '#ffffaf00')
+  shade.addColorStop(1, '#07413c59')
+  rect(0, 0, W, H, 0, shade)
+  let night = max(0, -cos((S.time / 120) * TAU))
+  if (night) rect(0, 0, W, H, 0, 'rgba(25,25,91,' + night * 0.31 + ')')
+  if (bubble && !panel && !flash && S.people.includes(bubble.w)) {
+    let p = screen(bubble.w),
+      x = p.x,
+      y = p.y - 92 * z
+    c.font = '16px Nunito'
+    let w = c.measureText(bubble.text).width + 32
+    rect(x - w / 2, y - 23, w, 40, 18, '#50381d44')
+    rect(x - w / 2, y - 26, w, 40, 18, cream, '#7d552e66', 1.5)
+    poly([x - 8, y + 12, x + 1, y + 24, x + 8, y + 12], cream)
+    label(bubble.text, x, y - 5, 16, ink)
+  }
 }

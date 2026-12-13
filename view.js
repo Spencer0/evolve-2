@@ -88,16 +88,18 @@ function variant(k, tint) {
   }
   return key
 }
-function shadow(x, y, w, h) {
-  c.save()
-  c.translate(x, y)
-  c.scale(w, h)
-  let g = c.createRadialGradient(0, 0, 0.05, 0, 0, 1)
+const shadowImage = surface(128)
+{
+  const ctx = shadowImage.getContext('2d')
+  const g = ctx.createRadialGradient(64, 64, 3, 64, 64, 64)
   g.addColorStop(0, '#15282299')
   g.addColorStop(0.68, '#122f303e')
   g.addColorStop(1, '#1c3d3000')
-  oval(0, 0, 1, 1, g)
-  c.restore()
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 128, 128)
+}
+function shadow(x, y, w, h, ctx = c) {
+  ctx.drawImage(shadowImage, x - w, y - h, 2 * w, 2 * h)
 }
 function glow(x, y, r, col) {
   let g = c.createRadialGradient(x, y, 1, x, y, r)
@@ -253,6 +255,111 @@ function drawPerson(p, mob = false) {
 }
 const fogCanvas = surface(108, 90),
   fc = fogCanvas.getContext('2d')
+let maskVersion = -1,
+  maskSource
+const knownTiles = new Set()
+function refreshFog() {
+  if (maskVersion === fogVersion && maskSource === S.fog) return
+  maskVersion = fogVersion
+  if (maskSource !== S.fog) layers.clear()
+  maskSource = S.fog
+  knownTiles.clear()
+  fc.fillStyle = '#132f3e'
+  fc.fillRect(0, 0, 108, 90)
+  for (let k in S.fog) {
+    let x = round(k / 200),
+      y = k - x * 200
+    fc.clearRect(x + 54, y + 45, 1, 1)
+    // The soft edge of a revealed cell reaches the next cell center.
+    for (let i = floor(((x - 1) * 100) / 512); i <= floor(((x + 1) * 100) / 512); i++)
+      for (let j = floor(((y - 1) * 100) / 512); j <= floor(((y + 1) * 100) / 512); j++)
+        knownTiles.add(i * 100 + j)
+  }
+}
+const sizes = { tree: 282, palm: 285, berry: 112, rock: 131, gem: 108 }
+// Bin static props by their full footprints; canopies span tile boundaries.
+const bins = new Map(),
+  layers = new Map()
+const ordered = [...decor, ...resources].sort((a, b) => a.y - b.y)
+for (const p of ordered) {
+  const w = p.type ? sizes[p.type] * p.size : p.size
+  for (let j = floor((p.y - w * 0.75) / 512); j <= floor((p.y + w * 0.25) / 512); j++)
+    for (let i = floor((p.x - w * 0.5) / 512); i <= floor((p.x + w * 0.5) / 512); i++) {
+      const key = i * 100 + j
+      if (!bins.has(key)) bins.set(key, [])
+      bins.get(key).push(p)
+    }
+}
+const orderedNodes = ordered.filter((p) => p.type)
+function sceneryTile(i, j, working, revision) {
+  const key = i * 100 + j
+  let old = layers.get(key)
+  if (old?.revision === revision) return old.image
+  const props = bins.get(key).filter((p) => visible(p) && (!p.type || (!S.taken[p.id] && !working.has(p.id))))
+  // A new discovery or harvest usually only affects one or two tiles.
+  if (
+    old &&
+    old.space === (S.age >= 7) &&
+    old.props.length === props.length &&
+    props.every((p, n) => p === old.props[n])
+  ) {
+    old.revision = revision
+    return old.image
+  }
+  const image = props.length ? surface(320) : null
+  if (image) {
+    const ctx = image.getContext('2d')
+    ctx.setTransform(0.625, 0, 0, 0.625, -320 * i, -320 * j)
+    for (const p of props) {
+      if (!p.type) continue
+      const w = sizes[p.type] * p.size
+      if (p.type === 'tree' || p.type === 'palm') {
+        ctx.fillStyle = '#13513833'
+        ctx.beginPath()
+        ctx.ellipse(p.x + 37, p.y + 2, w * 0.34, w * 0.147, 0, 0, TAU)
+        ctx.fill()
+        shadow(p.x + 23, p.y, w * 0.41, w * 0.18, ctx)
+      }
+      shadow(p.x, p.y, w * 0.39, w * 0.135, ctx)
+    }
+
+    for (const p of props) {
+      const w = p.type ? sizes[p.type] * p.size : p.size
+      let key = p.type && stellar(p.x, p.y) ? variant(p.key, p.x > 0 ? 127 : 205) : p.key
+      ctx.drawImage(art[key], p.x - w * 0.5, p.y - w * 0.75, w, w)
+    }
+  }
+  layers.set(key, { image, revision, space: S.age >= 7, props })
+  return image
+}
+function overview(x0, y0, x1, y1, working, distant) {
+  const revision = [fogVersion, S.age, Object.keys(S.taken).join(','), ...working.keys()].join(':')
+  // Warm one visible tile per frame while close up.
+  let warmed = false,
+    count = 0
+  for (let j = floor(y0 / 512); j <= floor(y1 / 512); j++)
+    for (let i = floor(x0 / 512); i <= floor(x1 / 512); i++) {
+      const key = i * 100 + j
+      if (!knownTiles.has(key) || !bins.has(key)) continue
+      if (!distant && (warmed || layers.has(key))) continue
+      const image = sceneryTile(i, j, working, revision)
+      warmed = true
+      count++
+      const entry = layers.get(key)
+      layers.delete(key)
+      layers.set(key, entry)
+      if (distant && image) c.drawImage(image, i * 512, j * 512, 512.5, 512.5)
+    }
+  while (layers.size > max(64, count)) layers.delete(layers.keys().next().value)
+  if (!distant) return
+  for (const p of orderedNodes) {
+    if (!visible(p) || S.taken[p.id] || working.has(p.id)) continue
+    const w = sizes[p.type] * p.size
+    if (p.x < x0 - w || p.x > x1 + w || p.y < y0 - w || p.y > y1 + w) continue
+    if (hover === p) oval(p.x, p.y, w * 0.38, w * 0.14, null, '#ffffc1', 3)
+    mark(p, w * 0.63, w * 0.6)
+  }
+}
 function scene() {
   targets = []
   let z = camera.z,
@@ -263,14 +370,23 @@ function scene() {
   c.save()
   c.scale(z, z)
   c.translate(-x0, -y0)
+  refreshFog()
+  c.fillStyle = '#132f3e'
+  c.fillRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2)
+  let count = 0
   for (let j = floor(y0 / 512); j <= floor(y1 / 512); j++)
     for (let i = floor(x0 / 512); i <= floor(x1 / 512); i++)
-      c.drawImage(terrain(i, j), i * 512, j * 512, 512.5, 512.5)
-  let shown = (p) => p.x > x0 - 190 && p.x < x1 + 190 && p.y > y0 - 90 && p.y < y1 + 290
+      if (knownTiles.has(i * 100 + j)) {
+        count++
+        c.drawImage(terrain(i, j), i * 512, j * 512, 512.5, 512.5)
+      }
+  finishTerrain(count)
+  let inView = (p) => p.x > x0 - 190 && p.x < x1 + 190 && p.y > y0 - 90 && p.y < y1 + 290
+  const shown = (p) => inView(p) && visible(p)
   for (let i = 0; i < 500; i++) {
     let x = floor(x0 / 500) * 500 + ((i * 789.31) % 3500),
       y = floor(y0 / 500) * 500 + ((i * 341.71) % 2400)
-    if (x < x0 || y < y0 || x > x1 || y > y1 || land(x, y) > 0) continue
+    if (x < x0 || y < y0 || x > x1 || y > y1 || !visible({ x, y }) || land(x, y) > 0) continue
     let f = sin(i + clock * 2)
     if (stellar(x, y) && f > 0) {
       oval(x, y, 3 * f, 3 * f, cream)
@@ -282,10 +398,14 @@ function scene() {
     }
   }
   let list = []
-  for (let p of decor) if (shown(p)) list.push(p)
+  const working = new Map()
+  for (const u of S.people) if (u.job?.node != null && !u.walk) working.set(u.job.node, u)
+  const distant = z < 0.95
+  overview(x0, y0, x1, y1, working, distant)
+  if (!distant) for (let p of decor) if (shown(p)) list.push(p)
   for (let p of resources)
-    if (shown(p) && !S.taken[p.id]) {
-      let w = { tree: 282, palm: 285, berry: 112, rock: 131, gem: 108 }[p.type] * p.size
+    if ((!distant || working.has(p.id)) && shown(p) && !S.taken[p.id]) {
+      let w = sizes[p.type] * p.size
       if (p.type === 'tree' || p.type === 'palm') {
         oval(p.x + 37, p.y + 2, w * 0.34, w * 0.147, '#13513833')
         shadow(p.x + 23, p.y, w * 0.41, w * 0.18)
@@ -340,7 +460,7 @@ function scene() {
       mark(p, d * 0.59, d * 0.61)
     } else if (p.hp != null) drawPerson(p, p.level != null)
     else if (w) {
-      let u = S.people.find((u) => u.job?.node === p.id && !u.walk)
+      let u = working.get(p.id)
       c.save()
       c.translate(x, y)
       if (u)
@@ -368,25 +488,20 @@ function scene() {
       sprite(S.skills[6][10] ? 'truck' : 'train', x, y, 116)
     }
   }
-  for (let p of particles) rect(p.x, p.y, 6 * p.t + 1, 7 * p.t + 1, 2, p.color)
+  for (let p of particles) if (shown(p)) rect(p.x, p.y, 6 * p.t + 1, 7 * p.t + 1, 2, p.color)
   for (let i = 0; i < 32; i++) {
     let x = sin(i * 65) * 697 + sin(clock * 0.9 + i) * 39,
       y = cos(i * 55) * 388 + sin(clock * 1.2 + i) * 21
+    if (!shown({ x, y })) continue
     if (i % 4 === 0) {
       for (let d of [-1, 1])
         oval(x + d * 3, y + d * 2, abs(sin(clock * 9 + i)) * 6, 4, i % 3 ? '#fff1a0' : '#4febff', '#70433577')
     } else oval(x, y, 2, 2, '#fff8b58a')
   }
-  fc.fillStyle = '#132f3e'
-  fc.fillRect(0, 0, 108, 90)
-  for (let k in S.fog) {
-    let i = round(k / 200)
-    fc.clearRect(i + 54, k - i * 200 + 45, 1, 1)
-  }
   c.drawImage(fogCanvas, -5450, -4550, 10800, 9000)
   c.restore()
   for (let p of ports.slice(5 * S.age, 5 * S.age + 5))
-    if (!visible(p) && shown(p)) {
+    if (!visible(p) && inView(p)) {
       let pt = screen(p)
       ring(pt.x, pt.y, 26 + sin(clock * 3) * 3, gold)
       glyph(p.a < 7 ? 'house5' : 'base2', pt.x, pt.y, 52)

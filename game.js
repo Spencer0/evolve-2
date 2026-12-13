@@ -198,12 +198,26 @@ const secured = () => S.ports.slice(S.age * 5, S.age * 5 + 5).filter(Boolean).le
 const eligible = () => mastered() >= 2 && secured() === 5
 const idle = () => S.people.filter((u) => !u.job)
 const nearest = (list, p) => list.reduce((a, b) => (!a || dist(b, p) < dist(a, p) ? b : a), null)
+let fogVersion = 0
+const lastReveal = new WeakMap()
 function reveal(p, r = 390) {
   let x = round(p.x / 100),
     y = round(p.y / 100),
     d = r / 100
+  const stamp = x * 200 + y
+  if (r === 390) {
+    if (lastReveal.get(p) === stamp) return
+    lastReveal.set(p, stamp)
+  }
   for (let i = -Math.ceil(d); i <= d; i++)
-    for (let j = -Math.ceil(d); j <= d; j++) if (i * i + j * j <= d * d) S.fog[(x + i) * 200 + y + j] = 1
+    for (let j = -Math.ceil(d); j <= d; j++)
+      if (i * i + j * j <= d * d) {
+        const k = (x + i) * 200 + y + j
+        if (!S.fog[k]) {
+          S.fog[k] = 1
+          fogVersion++
+        }
+      }
 }
 const visible = (p) => S.fog[round(p.x / 100) * 200 + round(p.y / 100)]
 function born(h, x = h.x + 55, y = h.y + 75) {
